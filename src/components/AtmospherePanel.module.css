@@ -1,0 +1,182 @@
+/* 우측 상단 날씨 · 계절 · 크리스마스 컨트롤 패널 스타일 */
+
+.wrapper {
+  position: fixed;
+  top: 102px;
+  right: 16px;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.togglePill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-cream);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.togglePill:hover {
+  background: var(--surface-ivory);
+  border-color: var(--border-warm-strong);
+}
+
+@keyframes panelDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.panel {
+  pointer-events: auto;
+  width: 268px;
+  padding: 13px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-cream-strong);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  animation: panelDrop 0.2s var(--ease-spring) forwards;
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panelTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.closeBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sectionLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
+.chipBtn {
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  padding: 6px 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.chipBtn:hover {
+  background: var(--surface-soft-sand);
+  color: var(--text-primary);
+}
+
+.chipActive {
+  background: var(--accent-mint);
+  border-color: var(--accent-mint-hover);
+  color: #fffdf8;
+  box-shadow: 0 3px 8px rgba(76, 163, 121, 0.24);
+}
+
+.chipActive:hover {
+  background: var(--accent-mint-hover);
+  color: #fffdf8;
+}
+
+.christmasRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: #fff5f3;
+  border: 1.5px solid rgba(217, 119, 87, 0.28);
+}
+
+.christmasText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.christmasTitle {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.christmasSub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.switchBtn {
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 5px 11px;
+  font-family: var(--font-display);
+  font-size: 12px;
+}
+
+.switchOn {
+  background: #d95d52;
+  border-color: #bd473d;
+  color: #fffdf8;
+}

@@ -4,9 +4,11 @@ import {
   getBuildingEfficiency,
   getBuildingLevelStats,
   getCollectableGold,
+  getCollectionXp,
   getDemolishRefundGold,
   getTownWorkforceSummary,
 } from '../game/economy';
+import { playClickSound } from '../game/sound';
 import { useTownStore } from '../store/useTownStore';
 import styles from './BuildingDetailCard.module.css';
 
@@ -55,6 +57,7 @@ export function BuildingDetailCard() {
   const workforce = getTownWorkforceSummary(town.map);
   const efficiency = getBuildingEfficiency(town.map, obj, def, workforce);
   const collectable = getCollectableGold(obj);
+  const expectedXp = getCollectionXp(collectable);
   const vaultPercent =
     stats.vaultCapacity > 0
       ? Math.min(100, Math.round((obj.storedGold / stats.vaultCapacity) * 100))
@@ -223,7 +226,7 @@ export function BuildingDetailCard() {
             onClick={() => collectFromObject(obj.instanceId)}
           >
             {collectable > 0
-              ? `수금하기 (+${collectable.toLocaleString()}G)`
+              ? `수금하기 (+${collectable.toLocaleString()}G · +${expectedXp.toLocaleString()} XP)`
               : '금고에 쌓인 골드가 아직 없습니다'}
           </button>
         )}
@@ -253,7 +256,10 @@ export function BuildingDetailCard() {
             <button
               type="button"
               className={styles.btnDanger}
-              onClick={() => setConfirmDemolish(true)}
+              onClick={() => {
+                playClickSound();
+                setConfirmDemolish(true);
+              }}
             >
               🗑 철거
             </button>

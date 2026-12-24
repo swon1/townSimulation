@@ -1,5 +1,5 @@
 /**
- * 리치타운(Rich Town) 전역 리셋 및 전체 화면 레이아웃 스타일
+ * townSimulation (리치타운) 전역 리셋 및 부드러운 UI 인터랙션 스타일
  */
 
 *,
@@ -18,30 +18,64 @@ body,
   overflow: hidden;
   font-family: var(--font-sans);
   color: var(--text-primary);
-  background-color: #d9ebf2;
+  background-color: #dcebf4;
   user-select: none;
   -webkit-font-smoothing: antialiased;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+
 button {
-  font-family: inherit;
+  font-family: var(--font-sans);
   cursor: pointer;
+  transition:
+    transform 0.16s var(--ease-spring),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    opacity 0.16s ease;
+}
+
+button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.97);
 }
 
 /* OS별 이모지 편차 없는 깔끔한 파스텔 골드 코인 아이콘 */
 .coinIcon {
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fff3b0 0%, #f6c343 55%, #d6931f 100%);
   border: 1.5px solid #b87914;
   color: #6b4316;
-  font-size: 9px;
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-size: 10px;
   line-height: 1;
   flex-shrink: 0;
   vertical-align: middle;
 }
 
+/* XP 배지 아이콘 */
+.xpIcon {
+  display: inline-grid;
+  place-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(75, 163, 199, 0.2);
+  color: #165e78;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  line-height: 1.25;
+  flex-shrink: 0;
+}

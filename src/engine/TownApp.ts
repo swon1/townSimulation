@@ -8,6 +8,7 @@ import {
   getBuildingLevelStats,
   isCoinBubbleReady,
 } from '../game/economy';
+import { useAtmosphereStore } from '../store/useAtmosphereStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TownMapData, WorldPoint } from '../types/world';
 import { AssetManager } from './AssetManager';
@@ -16,13 +17,13 @@ import { isWithinMapBounds, worldToTile } from './IsometricMath';
 import { IsoWorldRenderer } from './IsoWorldRenderer';
 
 /**
- * 리치타운(Rich Town) PixiJS 월드 애플리케이션 생명주기 래퍼
+ * townSimulation (리치타운) PixiJS 월드 애플리케이션 생명주기 래퍼
  *
  * - React 컴포넌트와의 결합을 최소화하고 React StrictMode 이중 마운트에 안전합니다.
- * - Phase 2 확장:
- *   · app.ticker 기반 말풍선 부유 및 플로팅 텍스트 애니메이션
- *   · 건설/이동/수금/선택 클릭 라우팅 및 ESC·우클릭 모드 취소
- *   · mapStructureVersion 분리 구독으로 1초 수익 틱 시 스프라이트 재빌드 방지
+ * - Phase 3-A 확장:
+ *   · useAtmosphereStore 구독 (낮/노을/밤 조명, 4계절, 8종 날씨, 크리스마스 장식)
+ *   · 스크린 공간 오버레이(날씨 파티클·시간대 틴트) 스테이지 최상단 배치
+ *   · buildingFxQueue 소비 (건설·업그레이드 탄성 스쿼시&스트레치 + 먼지/반짝임 파티클)
  */
 
 export class TownApp {
@@ -32,7 +33,8 @@ export class TownApp {
   private renderer: IsoWorldRenderer | null = null;
   private camera: CameraController | null = null;
   private resizeObserver: ResizeObserver | null = null;
-  private unsubscribeStore: (() => void) | null = null;
+  private unsubscribeTownStore: (() => void) | null = null;
+  private unsubscribeAtmosphereStore: (() => void) | null = null;
 
   private isDestroyed = false;
   private lastStructureVersion = -1;
@@ -42,14 +44,14 @@ export class TownApp {
     this.hostElement = hostElement;
   }
 
-  /** PixiJS 캔버스, 에셋, 렌더러, 카메라를 순차 초기화합니다. */
+  /** PixiJS 캔버스, 에셋, 렌더러, 대기 오버레이, 카메라를 순차 초기화합니다. */
   async mount(): Promise<void> {
     const app = new Application();
     const deviceDpr = Math.min(window.devicePixelRatio || 1, 2);
 
     await app.init({
       resizeTo: this.hostElement,
-      backgroundColor: 0xdbeaf0,
+      backgroundColor: 0xdcebf4,
       antialias: true,
       resolution: deviceDpr,
       autoDensity: true,
@@ -84,17 +86,40 @@ export class TownApp {
     this.assetManager = assetManager;
     useTownStore.getState().setAssetSummary(assetSummary);
 
-    // 2) 아이소메트릭 월드 렌더러 생성 및 스테이지 연결
-    const renderer = new IsoWorldRenderer(assetManager);
+    // 2) 아이소메트릭 월드 렌더러 + 스크린 대기 오버레이 연결
+    const renderer = new IsoWorldRenderer(assetManager, (skyHex) => {
+      if (this.app && !this.isDestroyed) {
+        this.app.renderer.background.color = skyHex;
+      }
+    });
     this.renderer = renderer;
-    app.stage.addChild(renderer.rootContainer);
+
+    app.stage.addChild(
+      renderer.rootContainer,
+      renderer.atmosphereLayer.screenOverlayContainer,
+    );
+
+    const rect = this.hostElement.getBoundingClientRect();
+    renderer.atmosphereLayer.setViewportSize(
+      rect.width || window.innerWidth,
+      rect.height || window.innerHeight,
+    );
+
+    // 초기 환경 설정 적용
+    const initialAtmo = useAtmosphereStore.getState();
+    renderer.setAtmosphereConfig({
+      timeMode: initialAtmo.timeMode,
+      season: initialAtmo.season,
+      weather: initialAtmo.weather,
+      christmasDecor: initialAtmo.christmasDecor,
+    });
 
     const initialState = useTownStore.getState();
     const initialMap = initialState.town?.map ?? null;
     const mapWidth = initialMap?.width ?? 16;
     const mapHeight = initialMap?.height ?? 16;
 
-    // 3) 카메라 컨트롤러 생성 (드래그 패닝 + 커서 기준 휠 줌 + 클릭/우클릭 분리)
+    // 3) 카메라 컨트롤러 생성
     const camera = new CameraController({
       canvas: app.canvas,
       worldContainer: renderer.rootContainer,
@@ -116,7 +141,7 @@ export class TownApp {
     });
     this.camera = camera;
 
-    // 4) 프레임 애니메이션 루프 (코인 말풍선 부유 & 플로팅 텍스트)
+    // 4) 프레임 애니메이션 루프
     app.ticker.add((ticker) => {
       this.renderer?.tick(ticker.deltaMS / 1000);
     });
@@ -134,16 +159,20 @@ export class TownApp {
       camera.centerOnMap();
     }
 
-    // 6) 리사이즈 및 ESC 키보드 취소 리스너
-    this.resizeObserver = new ResizeObserver(() => {
+    // 6) 리사이즈 및 ESC 취소 리스너
+    this.resizeObserver = new ResizeObserver((entries) => {
       this.camera?.handleResize();
+      const box = entries[0]?.contentRect;
+      if (box) {
+        this.renderer?.atmosphereLayer.setViewportSize(box.width, box.height);
+      }
     });
     this.resizeObserver.observe(this.hostElement);
     window.addEventListener('keydown', this.handleKeyDown);
 
-    // 7) Zustand 스토어 구독
+    // 7) 마을 상태 스토어 구독
     this.lastCameraResetToken = initialState.cameraResetToken;
-    this.unsubscribeStore = useTownStore.subscribe((state) => {
+    this.unsubscribeTownStore = useTownStore.subscribe((state) => {
       if (!this.renderer) return;
 
       const gold = state.town?.resources.gold ?? 0;
@@ -174,10 +203,26 @@ export class TownApp {
           this.renderer.spawnFloatingText(ev);
         }
       }
+
+      if (state.buildingFxQueue.length > 0) {
+        const fxEvents = state.consumeBuildingFx();
+        for (const fx of fxEvents) {
+          this.renderer.triggerBuildingFx(fx);
+        }
+      }
+    });
+
+    // 8) 환경(시간대·계절·날씨·크리스마스) 스토어 구독
+    this.unsubscribeAtmosphereStore = useAtmosphereStore.subscribe((atmo) => {
+      this.renderer?.setAtmosphereConfig({
+        timeMode: atmo.timeMode,
+        season: atmo.season,
+        weather: atmo.weather,
+        christmasDecor: atmo.christmasDecor,
+      });
     });
   }
 
-  /** 월드 내 좌클릭을 현재 인터랙션 모드에 따라 처리합니다. */
   private handleWorldClick(worldPoint: WorldPoint): void {
     const renderer = this.renderer;
     const state = useTownStore.getState();
@@ -192,7 +237,6 @@ export class TownApp {
       town.map.height,
     );
 
-    // 1) 건설 모드
     if (state.interactionMode.type === 'build') {
       if (inBounds) {
         state.placeBuildingAt(state.interactionMode.definitionId, tile.x, tile.y);
@@ -201,7 +245,6 @@ export class TownApp {
       return;
     }
 
-    // 2) 도로 건설 모드
     if (state.interactionMode.type === 'build_road') {
       if (inBounds) {
         state.placeRoadAt(tile.x, tile.y);
@@ -210,7 +253,6 @@ export class TownApp {
       return;
     }
 
-    // 3) 이동 모드
     if (state.interactionMode.type === 'move') {
       if (inBounds) {
         state.moveObjectTo(state.interactionMode.instanceId, tile.x, tile.y);
@@ -219,14 +261,12 @@ export class TownApp {
       return;
     }
 
-    // 4) 일반(inspect) 모드: 코인 말풍선 클릭 최우선 처리 (팝업 없이 빠른 수금)
     const bubbleObjectId = renderer.hitTestCoinBubble(worldPoint);
     if (bubbleObjectId) {
       state.collectFromObject(bubbleObjectId);
       return;
     }
 
-    // 5) 건물 본체 클릭: 코인 말풍선이 떠 있으면 즉시 수금 + 상세 팝업 표시
     const pickedObj = renderer.pickObjectAtWorldPoint(worldPoint);
     if (pickedObj) {
       const def = getBuildingDefinition(pickedObj.definitionId);
@@ -240,7 +280,6 @@ export class TownApp {
       return;
     }
 
-    // 6) 빈 타일 클릭 시 열려 있는 건물 상세 팝업 닫기
     if (state.selectedObjectId) {
       state.selectObject(null);
     }
@@ -275,14 +314,16 @@ export class TownApp {
     }
   }
 
-  /** 모든 이벤트 리스너, 스토어 구독, Pixi 리소스를 안전하게 해제합니다. */
   destroy(): void {
     this.isDestroyed = true;
 
     window.removeEventListener('keydown', this.handleKeyDown);
 
-    this.unsubscribeStore?.();
-    this.unsubscribeStore = null;
+    this.unsubscribeTownStore?.();
+    this.unsubscribeTownStore = null;
+
+    this.unsubscribeAtmosphereStore?.();
+    this.unsubscribeAtmosphereStore = null;
 
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

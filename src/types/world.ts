@@ -1,5 +1,5 @@
 /**
- * 리치타운(Rich Town) 월드 및 Phase 2 핵심 게임 루프 도메인 타입 정의
+ * townSimulation (리치타운) 월드 및 Phase 1~3-A 도메인 타입 정의
  */
 
 /** 그리드(타일) 정수 좌표 */
@@ -25,6 +25,23 @@ export type TileId = 'grass' | 'water' | 'road';
 
 /** 건물·자연물 분류 */
 export type BuildingCategory = 'residential' | 'commercial' | 'nature';
+
+/** 시간대 모드 */
+export type TimeOfDayMode = 'auto' | 'day' | 'sunset' | 'night';
+
+/** 4계절 테마 */
+export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
+
+/** 8종 다이나믹 날씨 */
+export type WeatherType =
+  | 'clear'
+  | 'breeze'
+  | 'drizzle'
+  | 'heavy_rain'
+  | 'snow'
+  | 'heavy_snow'
+  | 'fog'
+  | 'clouds';
 
 /** 지형 타일 정의 (src/data/tiles.json 스키마) */
 export interface TileDefinition {
@@ -148,6 +165,26 @@ export interface FloatingTextEvent {
   worldY: number;
   text: string;
   tone: 'gold' | 'xp' | 'cost' | 'levelup';
+  /** 등장 전 시간차 지연(초) — 골드와 경험치가 겹치지 않게 연출 */
+  delaySec?: number;
+}
+
+/** 건설·업그레이드·철거 손맛(탄성 스케일 & 파티클) 연출 이벤트 */
+export interface BuildingFxEvent {
+  id: string;
+  instanceId?: string;
+  worldX: number;
+  worldY: number;
+  kind: 'build' | 'upgrade' | 'demolish';
+}
+
+/** 상단 중앙 수금·경험치 피드백 배너 데이터 */
+export interface CollectFeedbackBanner {
+  id: string;
+  title: string;
+  gold: number;
+  xp: number;
+  leveledUpTo: number | null;
 }
 
 /** 오프라인 재접속 시 수익 정산 요약 */

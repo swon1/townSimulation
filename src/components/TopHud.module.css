@@ -1,4 +1,4 @@
-/* 상단 파스텔 카드형 HUD 스타일 */
+/* 상단 파스텔 카드형 HUD 및 중앙 수금·XP 피드백 배너 스타일 */
 
 .topHud {
   position: fixed;
@@ -10,7 +10,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -18,15 +18,15 @@
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .brandCard {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 9px 15px;
+  gap: 11px;
+  padding: 8px 14px;
   border-radius: var(--radius-lg);
   background: var(--surface-cream);
   border: 1.5px solid var(--border-warm);
@@ -37,11 +37,11 @@
 .emblem {
   width: 38px;
   height: 38px;
-  border-radius: 13px;
+  border-radius: 14px;
   background: linear-gradient(135deg, #64ba8c 0%, #3f9369 100%);
   color: #fffdf8;
-  font-weight: 800;
-  font-size: 15px;
+  font-family: var(--font-display);
+  font-size: 16px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -57,14 +57,14 @@
 .titleRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .townName {
   margin: 0;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
 }
 
@@ -73,8 +73,8 @@
   border-radius: var(--radius-pill);
   background: var(--accent-mint-soft);
   color: var(--accent-mint-hover);
-  font-size: 11px;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 12px;
 }
 
 .xpRow {
@@ -85,7 +85,7 @@
 
 .xpTrack {
   width: 108px;
-  height: 7px;
+  height: 8px;
   border-radius: var(--radius-pill);
   background: var(--surface-subtle);
   overflow: hidden;
@@ -94,14 +94,14 @@
 .xpFill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, #68c295 0%, #4ca379 100%);
-  transition: width 0.25s ease;
+  background: linear-gradient(90deg, #5cc7d9 0%, #4ca379 100%);
+  transition: width 0.35s var(--ease-spring);
 }
 
 .xpText {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -109,7 +109,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 7px 11px;
   border-radius: var(--radius-lg);
   background: var(--surface-cream);
   border: 1.5px solid var(--border-warm);
@@ -125,21 +125,21 @@
   border-radius: var(--radius-pill);
   background: var(--surface-ivory);
   border: 1px solid var(--border-warm);
-  font-size: 13px;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 13.5px;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .goldPill {
   background: #fff9e6;
-  border-color: rgba(229, 169, 59, 0.35);
+  border-color: rgba(229, 169, 59, 0.38);
   color: #7c4f12;
 }
 
 .workforceWarn {
   background: var(--accent-terracotta-soft);
-  border-color: rgba(217, 119, 87, 0.4);
+  border-color: rgba(217, 119, 87, 0.42);
   color: #9b3d22;
 }
 
@@ -148,13 +148,15 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: 7px;
 }
 
 .actionCard {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   padding: 7px 10px;
   border-radius: var(--radius-lg);
   background: var(--surface-cream);
@@ -163,15 +165,46 @@
   backdrop-filter: blur(10px);
 }
 
+.timeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft-sand);
+  border: 1px solid var(--border-warm);
+}
+
+.timeBtn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.timeBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--text-primary);
+  transform: none;
+}
+
+.timeBtnActive {
+  background: var(--surface-ivory);
+  color: var(--text-primary);
+  box-shadow: 0 2px 6px rgba(74, 54, 34, 0.12);
+}
+
 .btn {
   border: 1.5px solid var(--border-warm);
   background: var(--surface-ivory);
   color: var(--text-primary);
   border-radius: var(--radius-pill);
-  padding: 7px 13px;
+  padding: 6px 12px;
   font-size: 12.5px;
   font-weight: 700;
-  transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .btn:hover:not(:disabled) {
@@ -179,19 +212,22 @@
   border-color: var(--border-warm-strong);
 }
 
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.btnIcon {
+  padding: 6px 10px;
+  font-size: 13px;
 }
 
 .btnCollectAll {
   background: linear-gradient(135deg, #f8cf65 0%, #e5a93b 100%);
   border-color: #cf9024;
   color: #4f2f08;
+  font-family: var(--font-display);
+  font-size: 13px;
   box-shadow: 0 3px 10px rgba(229, 169, 59, 0.28);
 }
 
@@ -200,16 +236,22 @@
   border-color: #bc7f19;
 }
 
+.statusRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .autoSavePill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 4px 11px;
   border-radius: var(--radius-pill);
   background: var(--surface-cream);
   border: 1px solid var(--border-warm);
   box-shadow: 0 4px 12px rgba(74, 54, 34, 0.08);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--text-secondary);
 }
@@ -227,4 +269,66 @@
 
 .dotError {
   background: var(--accent-danger);
+}
+
+/* 모든 화면 폭에서 항상 선명하게 보이는 상단 중앙 수금·XP 피드백 배너 */
+@keyframes feedbackPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.collectBanner {
+  position: fixed;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-toast);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-cream-strong);
+  border: 2px solid rgba(229, 169, 59, 0.55);
+  box-shadow: var(--shadow-modal);
+  animation: feedbackPop 0.26s var(--ease-spring) forwards;
+}
+
+.collectBannerTitle {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.collectBannerGold {
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: #9e6210;
+}
+
+.collectBannerSlash {
+  color: var(--border-warm-strong);
+  font-weight: 700;
+}
+
+.collectBannerXp {
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: #16728e;
+}
+
+.collectBannerLevelUp {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #64ba8c 0%, #3f9369 100%);
+  color: #fffdf8;
+  font-family: var(--font-display);
+  font-size: 12.5px;
 }

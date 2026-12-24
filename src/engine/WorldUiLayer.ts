@@ -16,8 +16,8 @@ import { getFootprintMetrics } from './IsometricMath';
 /**
  * PixiJS 월드 UI 레이어 (WorldUiLayer)
  *
- * 1) 수금 준비가 완료된 건물 상단에 동글동글한 파스텔 코인 말풍선을 표시합니다.
- * 2) 수금/건설/업그레이드 시 위로 부드럽게 떠올랐다가 사라지는 플로팅 텍스트를 연출합니다.
+ * 1) 수금 준비가 완료된 건물 상단에 동글동글한 파스텔 코인 말풍선 표시 (부유 + 숨쉬기 연출)
+ * 2) 수금/건설/업그레이드 시 골드(+G)와 경험치(+XP)가 시간차로 겹치지 않게 떠오르는 플로팅 텍스트 연출
  */
 
 interface BubbleRecord {
@@ -33,12 +33,13 @@ interface BubbleRecord {
 interface ActiveFloatingText {
   textObj: Text;
   startY: number;
+  delayRemaining: number;
   elapsed: number;
   duration: number;
 }
 
-const BUBBLE_HIT_RADIUS_X = 34;
-const BUBBLE_HIT_RADIUS_Y = 24;
+const BUBBLE_HIT_RADIUS_X = 36;
+const BUBBLE_HIT_RADIUS_Y = 26;
 
 export class WorldUiLayer {
   readonly container: Container;
@@ -97,7 +98,6 @@ export class WorldUiLayer {
       }
     }
 
-    // 수금 완료되거나 철거된 건물의 말풍선 제거
     for (const [id, record] of this.bubbles.entries()) {
       if (!validIds.has(id)) {
         record.container.destroy({ children: true });
@@ -108,7 +108,6 @@ export class WorldUiLayer {
 
   /** 지정한 월드 좌표가 코인 말풍선 영역을 클릭했는지 검사합니다. */
   hitTestBubble(worldPoint: WorldPoint): string | null {
-    // 화면 아래쪽(앞쪽) 말풍선 우선 검사
     let hitId: string | null = null;
     let bestY = -Infinity;
 
@@ -126,14 +125,14 @@ export class WorldUiLayer {
     return hitId;
   }
 
-  /** 월드 공간에서 떠올랐다 사라지는 플로팅 텍스트를 생성합니다. */
+  /** 월드 공간에서 시간차로 떠올랐다 사라지는 플로팅 텍스트를 생성합니다. */
   spawnFloatingText(event: FloatingTextEvent): void {
     const palette = this.getTonePalette(event.tone);
 
     const style = new TextStyle({
-      fontFamily: '"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif',
-      fontSize: event.tone === 'levelup' ? 22 : 18,
-      fontWeight: '800',
+      fontFamily: '"Jua", "Gowun Dodum", "Pretendard", "Malgun Gothic", sans-serif',
+      fontSize: event.tone === 'levelup' ? 23 : event.tone === 'xp' ? 17 : 19,
+      fontWeight: '700',
       fill: palette.fill,
       stroke: {
         color: palette.stroke,
@@ -141,10 +140,10 @@ export class WorldUiLayer {
         join: 'round',
       },
       dropShadow: {
-        alpha: 0.25,
+        alpha: 0.28,
         angle: Math.PI / 2,
         blur: 3,
-        color: 0x3b2814,
+        color: 0x2d1f12,
         distance: 2,
       },
     });
@@ -158,40 +157,58 @@ export class WorldUiLayer {
     textObj.x = event.worldX;
     textObj.y = event.worldY;
 
+    const delayRemaining = Math.max(0, event.delaySec ?? 0);
+    if (delayRemaining > 0) {
+      textObj.visible = false;
+    }
+
     this.floatingLayer.addChild(textObj);
     this.activeFloats.push({
       textObj,
       startY: event.worldY,
+      delayRemaining,
       elapsed: 0,
-      duration: event.tone === 'levelup' ? 1.5 : 1.15,
+      duration: event.tone === 'levelup' ? 1.55 : 1.25,
     });
   }
 
-  /** 매 프레임 말풍선 부유 애니메이션과 플로팅 텍스트 상승·페이드를 갱신합니다. */
+  /** 매 프레임 말풍선 부유·숨쉬기와 플로팅 텍스트 상승·페이드를 갱신합니다. */
   tick(deltaSeconds: number): void {
     const dt = Math.min(deltaSeconds, 0.1);
     this.animTime += dt;
 
-    // 1) 코인 말풍선 부드러운 상하 부유
+    // 1) 코인 말풍선 부드러운 상하 부유 + 은은한 스케일 숨쉬기
     for (const record of this.bubbles.values()) {
-      const bob = Math.sin(this.animTime * 3.2 + record.phase) * 3.8;
-      record.container.y = record.baseY + bob;
+      const wave = Math.sin(this.animTime * 3.1 + record.phase);
+      record.container.y = record.baseY + wave * 4.2;
+      const breathe = 1 + Math.sin(this.animTime * 3.1 + record.phase + 0.6) * 0.032;
+      record.container.scale.set(breathe);
     }
 
-    // 2) 플로팅 텍스트 상승 + 부드러운 소멸
+    // 2) 플로팅 텍스트 시간차 등장 + 상승 + 페이드아웃
     for (let i = this.activeFloats.length - 1; i >= 0; i -= 1) {
       const item = this.activeFloats[i];
+      if (item.delayRemaining > 0) {
+        item.delayRemaining -= dt;
+        if (item.delayRemaining <= 0) {
+          item.textObj.visible = true;
+        }
+        continue;
+      }
+
       item.elapsed += dt;
       const progress = Math.min(1, item.elapsed / item.duration);
 
-      // Ease-out cubic 상승
       const eased = 1 - Math.pow(1 - progress, 3);
-      item.textObj.y = item.startY - eased * 58;
+      item.textObj.y = item.startY - eased * 62;
 
-      // 시작 팝 효과 + 후반 40% 부드러운 페이드아웃
-      const popScale = progress < 0.15 ? 0.85 + (progress / 0.15) * 0.2 : 1.05 - progress * 0.08;
+      const popScale =
+        progress < 0.16
+          ? 0.78 + (progress / 0.16) * 0.3
+          : 1.08 - progress * 0.1;
       item.textObj.scale.set(popScale);
-      item.textObj.alpha = progress < 0.6 ? 1 : Math.max(0, 1 - (progress - 0.6) / 0.4);
+      item.textObj.alpha =
+        progress < 0.62 ? 1 : Math.max(0, 1 - (progress - 0.62) / 0.38);
 
       if (progress >= 1) {
         item.textObj.destroy();
@@ -206,7 +223,8 @@ export class WorldUiLayer {
     heightPx: number,
   ): WorldPoint {
     const metrics = getFootprintMetrics(obj.x, obj.y, size);
-    const lift = size.width >= 2 ? Math.max(150, heightPx + 18) : Math.max(108, heightPx + 14);
+    const lift =
+      size.width >= 2 ? Math.max(150, heightPx + 18) : Math.max(108, heightPx + 14);
     return {
       x: metrics.anchorX,
       y: metrics.anchorY - lift,
@@ -223,53 +241,50 @@ export class WorldUiLayer {
     container.x = x;
     container.y = y;
 
-    const pillW = 64;
-    const pillH = 30;
+    const pillW = 68;
+    const pillH = 31;
 
-    // 동글동글한 파스텔 크림 말풍선 배경 + 꼬리
     const bg = new Graphics();
     // 은은한 하단 그림자
-    bg.roundRect(-pillW / 2, -pillH + 2, pillW, pillH, 15);
+    bg.roundRect(-pillW / 2, -pillH + 2.5, pillW, pillH, 15.5);
     bg.fill({ color: 0x5c4429, alpha: 0.16 });
 
     // 말풍선 꼬리
-    bg.poly([-6, -3, 6, -3, 0, 5]);
+    bg.poly([-6, -3, 6, -3, 0, 5.5]);
     bg.fill({ color: 0xfffaf0 });
     bg.stroke({ color: 0xe3b35c, width: 2 });
 
     // 둥근 말풍선 본체
-    bg.roundRect(-pillW / 2, -pillH, pillW, pillH, 15);
+    bg.roundRect(-pillW / 2, -pillH, pillW, pillH, 15.5);
     bg.fill({ color: 0xfffaf0 });
     bg.stroke({ color: 0xe3b35c, width: 2 });
 
-    // 왼쪽 황금 코인 아이콘
-    const coinX = -pillW / 2 + 14;
+    // 왼쪽 황금 코인 아이콘 + 반짝임 하이라이트
+    const coinX = -pillW / 2 + 15;
     const coinY = -pillH / 2;
-    bg.circle(coinX, coinY, 8);
+    bg.circle(coinX, coinY, 8.2);
     bg.fill({ color: 0xf6c343 });
     bg.stroke({ color: 0xc98a1c, width: 1.6 });
 
-    bg.circle(coinX - 2, coinY - 2, 2.2);
-    bg.fill({ color: 0xfff3b0, alpha: 0.85 });
+    bg.circle(coinX - 2.3, coinY - 2.3, 2.3);
+    bg.fill({ color: 0xfff7c2, alpha: 0.9 });
 
-    // 금액 텍스트
     const amountText = new Text({
       text: `${amount.toLocaleString()}G`,
       style: new TextStyle({
-        fontFamily: '"Pretendard", "Malgun Gothic", sans-serif',
-        fontSize: 12,
-        fontWeight: '800',
+        fontFamily: '"Jua", "Gowun Dodum", "Pretendard", "Malgun Gothic", sans-serif',
+        fontSize: 13,
+        fontWeight: '700',
         fill: 0x6b4316,
       }),
       resolution: 2,
     });
     amountText.anchor.set(0.5, 0.5);
-    amountText.x = 9;
-    amountText.y = -pillH / 2;
+    amountText.x = 10;
+    amountText.y = -pillH / 2 + 0.5;
 
     container.addChild(bg, amountText);
 
-    // 건물마다 살짝 다른 위상으로 자연스럽게 흔들림
     let hash = 0;
     for (let i = 0; i < instanceId.length; i += 1) {
       hash = (hash * 31 + instanceId.charCodeAt(i)) % 628;
@@ -294,7 +309,7 @@ export class WorldUiLayer {
       case 'gold':
         return { fill: 0xffe07d, stroke: 0x6b4316 };
       case 'xp':
-        return { fill: 0x9df0b0, stroke: 0x225a37 };
+        return { fill: 0x8ef2ff, stroke: 0x165568 };
       case 'cost':
         return { fill: 0xffb3a7, stroke: 0x7c2d23 };
       case 'levelup':

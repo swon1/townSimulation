@@ -1,11 +1,13 @@
 /**
- * 리치타운(Rich Town) Phase 2 파스텔 카드형 UI 디자인 토큰
- * 따뜻한 크림·아이보리 배경과 부드러운 그림자로 애니메이션풍 맵과 조화를 이룹니다.
+ * townSimulation (리치타운) Phase 3-A 파스텔 카드형 UI 디자인 토큰
+ * 둥글고 귀여운 한글 서체(Jua · Gowun Dodum)와 따뜻한 크림·아이보리 팔레트를 적용합니다.
  */
 
 :root {
-  --font-sans: 'Pretendard Variable', 'Pretendard', 'Apple SD Gothic Neo',
-    'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Jua', 'Gowun Dodum', 'Apple SD Gothic Neo', 'Malgun Gothic',
+    sans-serif;
+  --font-sans: 'Gowun Dodum', 'Pretendard Variable', 'Apple SD Gothic Neo',
+    'Malgun Gothic', sans-serif;
 
   /* 파스텔 크림 · 아이보리 표면 */
   --surface-cream: rgba(255, 251, 243, 0.94);
@@ -15,13 +17,13 @@
   --surface-subtle: rgba(112, 84, 56, 0.08);
 
   /* 따뜻한 브라운 계열 보더 */
-  --border-warm: rgba(124, 94, 64, 0.16);
-  --border-warm-strong: rgba(124, 94, 64, 0.28);
+  --border-warm: rgba(124, 94, 64, 0.17);
+  --border-warm-strong: rgba(124, 94, 64, 0.3);
 
   /* 텍스트 색상 */
   --text-primary: #3b2c1e;
-  --text-secondary: #6d5a47;
-  --text-muted: #98836e;
+  --text-secondary: #685542;
+  --text-muted: #937d68;
 
   /* 파스텔 브랜드 및 상태 액센트 */
   --accent-mint: #4ca379;
@@ -36,25 +38,27 @@
   --accent-terracotta-hover: #c56242;
   --accent-terracotta-soft: rgba(217, 119, 87, 0.15);
 
-  --accent-sky: #5c9ec2;
-  --accent-sky-soft: rgba(92, 158, 194, 0.14);
+  --accent-sky: #4ba3c7;
+  --accent-sky-soft: rgba(75, 163, 199, 0.16);
 
   --accent-danger: #d45d5d;
   --accent-danger-soft: rgba(212, 93, 93, 0.13);
 
-  /* 부드러운 둥근 모서리 및 은은한 그림자 */
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
+  /* 둥근 모서리 · 은은한 그림자 · 부드러운 스프링 이징 */
+  --radius-sm: 11px;
+  --radius-md: 17px;
+  --radius-lg: 23px;
   --radius-pill: 999px;
   --shadow-card: 0 10px 26px rgba(74, 54, 34, 0.13),
     0 2px 6px rgba(74, 54, 34, 0.07);
-  --shadow-modal: 0 20px 50px rgba(59, 44, 30, 0.22),
+  --shadow-modal: 0 22px 54px rgba(59, 44, 30, 0.24),
     0 4px 14px rgba(59, 44, 30, 0.1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   /* 레이어 z-index */
   --z-world: 0;
   --z-hud: 10;
-  --z-detail: 20;
+  --z-detail: 25;
+  --z-toast: 40;
   --z-modal: 100;
 }

@@ -15,13 +15,24 @@ import {
   validateRoadPlacement,
 } from '../game/economy';
 import {
+  playBuildSound,
+  playClickSound,
+  playCollectAllSound,
+  playCollectSound,
+  playDemolishSound,
+  playLevelUpSound,
+  playUpgradeSound,
+} from '../game/sound';
+import {
   exportTownSaveToJson,
   getTownStorageService,
   importTownSaveFromJson,
 } from '../services/storage';
 import { DEFAULT_LOCAL_TOWN_ID, type TownSaveData } from '../types/save';
 import type {
+  BuildingFxEvent,
   CameraSnapshot,
+  CollectFeedbackBanner,
   FloatingTextEvent,
   HoverInfo,
   InteractionMode,
@@ -39,12 +50,13 @@ export interface AssetLoadSummary {
 
 export type AutoSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
-let floatingSeq = 0;
+let eventSeq = 0;
 let hasInitializedTown = false;
+let feedbackTimerId: number | null = null;
 
-function nextFloatingId(): string {
-  floatingSeq += 1;
-  return `ft-${Date.now()}-${floatingSeq}`;
+function nextEventId(prefix: string): string {
+  eventSeq += 1;
+  return `${prefix}-${Date.now()}-${eventSeq}`;
 }
 
 function createInstanceId(prefix: string): string {
@@ -60,6 +72,8 @@ interface TownStoreState {
   autoSaveStatus: AutoSaveStatus;
   lastSavedAt: string | null;
   statusMessage: string | null;
+  /** 상단 중앙에 표시되는 수금·경험치·레벨업 피드백 배너 */
+  collectFeedback: CollectFeedbackBanner | null;
   hoverInfo: HoverInfo | null;
   camera: CameraSnapshot;
   assetSummary: AssetLoadSummary;
@@ -78,6 +92,8 @@ interface TownStoreState {
   isSettingsOpen: boolean;
   /** PixiJS 월드로 전달할 플로팅 텍스트 연출 큐 */
   floatingTextQueue: FloatingTextEvent[];
+  /** PixiJS 월드로 전달할 건설/업그레이드/철거 탄성·파티클 연출 큐 */
+  buildingFxQueue: BuildingFxEvent[];
 
   // 생명주기 및 저장
   initializeTown: () => Promise<void>;
@@ -111,6 +127,7 @@ interface TownStoreState {
   setAssetSummary: (summary: AssetLoadSummary) => void;
   requestCameraReset: () => void;
   consumeFloatingTexts: () => FloatingTextEvent[];
+  consumeBuildingFx: () => BuildingFxEvent[];
 }
 
 /** 내부 헬퍼: 현재 town 데이터를 즉시 저장소에 영속화합니다. */
@@ -134,6 +151,23 @@ async function persistTownImmediately(
   }
 }
 
+/** 상단 중앙 수금·경험치 피드백 배너를 일정 시간 동안 표시합니다. */
+function showCollectFeedback(
+  banner: Omit<CollectFeedbackBanner, 'id'>,
+  set: (partial: Partial<TownStoreState>) => void,
+): void {
+  const id = nextEventId('cf');
+  set({ collectFeedback: { id, ...banner } });
+
+  if (feedbackTimerId !== null) {
+    window.clearTimeout(feedbackTimerId);
+  }
+  feedbackTimerId = window.setTimeout(() => {
+    set({ collectFeedback: null });
+    feedbackTimerId = null;
+  }, 3000);
+}
+
 /** 오브젝트의 상단 중앙(플로팅 텍스트 시작점) 월드 좌표를 계산합니다. */
 function getObjectFloatOrigin(obj: PlacedObject): { x: number; y: number } {
   const def = getBuildingDefinition(obj.definitionId);
@@ -143,8 +177,18 @@ function getObjectFloatOrigin(obj: PlacedObject): { x: number; y: number } {
   const metrics = getFootprintMetrics(obj.x, obj.y, def.size);
   return {
     x: metrics.anchorX,
-    y: metrics.anchorY - Math.max(70, def.placeholder.heightPx * 0.72),
+    y: metrics.anchorY - Math.max(72, def.placeholder.heightPx * 0.72),
   };
+}
+
+/** 오브젝트의 바닥 발끝(파티클 시작점) 월드 좌표를 계산합니다. */
+function getObjectFootOrigin(obj: PlacedObject): { x: number; y: number } {
+  const def = getBuildingDefinition(obj.definitionId);
+  if (!def) {
+    return tileToWorldCenter(obj.x, obj.y);
+  }
+  const metrics = getFootprintMetrics(obj.x, obj.y, def.size);
+  return { x: metrics.anchorX, y: metrics.anchorY - 12 };
 }
 
 export const useTownStore = create<TownStoreState>((set, get) => ({
@@ -153,6 +197,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
   autoSaveStatus: 'idle',
   lastSavedAt: null,
   statusMessage: null,
+  collectFeedback: null,
   hoverInfo: null,
   camera: { x: 0, y: 0, zoom: 1 },
   assetSummary: { total: 0, loadedSprites: 0, placeholders: 0 },
@@ -164,9 +209,9 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
   offlineSummary: null,
   isSettingsOpen: false,
   floatingTextQueue: [],
+  buildingFxQueue: [],
 
   initializeTown: async () => {
-    // React StrictMode 이중 마운트 시 오프라인 정산 모달이 초기화되는 현상 방지
     if (hasInitializedTown) {
       return;
     }
@@ -178,7 +223,6 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       const existing = await storage.loadTown(DEFAULT_LOCAL_TOWN_ID);
       const loaded = existing ?? (await storage.loadOrCreateTown(DEFAULT_LOCAL_TOWN_ID));
 
-      // 기존 세이브가 존재하면 오프라인 경과 시간(최대 12시간) 정산
       let finalTown = loaded;
       let offlineSummary: OfflineSettlementSummary | null = null;
 
@@ -262,6 +306,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
   },
 
   resetCurrentTown: async () => {
+    playClickSound();
     set({ autoSaveStatus: 'saving', statusMessage: '초기 테스트 마을로 복원하는 중...' });
     try {
       const storage = getTownStorageService();
@@ -272,6 +317,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
         lastSavedAt: fresh.savedAt,
         selectedObjectId: null,
         offlineSummary: null,
+        collectFeedback: null,
         isSettingsOpen: false,
         interactionMode: { type: 'inspect' },
         hoverInfo: null,
@@ -330,6 +376,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
 
     const storage = getTownStorageService();
     const saved = await storage.saveTown(finalTown);
+    playClickSound();
     set((state) => ({
       town: saved,
       autoSaveStatus: 'saved',
@@ -346,38 +393,57 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     }));
   },
 
-  enterBuildMode: (definitionId) =>
+  enterBuildMode: (definitionId) => {
+    playClickSound();
     set({
       interactionMode: { type: 'build', definitionId },
       selectedObjectId: null,
-    }),
+    });
+  },
 
-  enterBuildRoadMode: () =>
+  enterBuildRoadMode: () => {
+    playClickSound();
     set({
       interactionMode: { type: 'build_road' },
       selectedObjectId: null,
-    }),
+    });
+  },
 
-  enterMoveMode: (instanceId) =>
+  enterMoveMode: (instanceId) => {
+    playClickSound();
     set({
       interactionMode: { type: 'move', instanceId },
       selectedObjectId: null,
       statusMessage: '이동할 빈 잔디 타일을 클릭하세요. (ESC 또는 우클릭 취소)',
-    }),
+    });
+  },
 
-  cancelInteractionMode: () =>
+  cancelInteractionMode: () => {
+    playClickSound();
     set({
       interactionMode: { type: 'inspect' },
-    }),
+    });
+  },
 
-  selectObject: (instanceId) =>
+  selectObject: (instanceId) => {
+    if (instanceId !== null) {
+      playClickSound();
+    }
     set({
       selectedObjectId: instanceId,
       interactionMode: { type: 'inspect' },
-    }),
+    });
+  },
 
-  dismissOfflineSummary: () => set({ offlineSummary: null }),
-  setSettingsOpen: (isSettingsOpen) => set({ isSettingsOpen }),
+  dismissOfflineSummary: () => {
+    playClickSound();
+    set({ offlineSummary: null });
+  },
+
+  setSettingsOpen: (isSettingsOpen) => {
+    playClickSound();
+    set({ isSettingsOpen });
+  },
 
   placeBuildingAt: (definitionId, x, y) => {
     const current = get().town;
@@ -437,37 +503,52 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     };
 
     const origin = getObjectFloatOrigin(newObject);
+    const foot = getObjectFootOrigin(newObject);
     const floatEvents: FloatingTextEvent[] = [
       {
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
         worldY: origin.y,
         text: `-${def.buildCost.toLocaleString()}G`,
         tone: 'cost',
       },
       {
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
-        worldY: origin.y - 24,
+        worldY: origin.y - 26,
         text: `+${def.buildXp} XP`,
         tone: 'xp',
+        delaySec: 0.12,
       },
     ];
 
     if (xpResult.levelsGained > 0) {
       floatEvents.push({
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
-        worldY: origin.y - 48,
+        worldY: origin.y - 54,
         text: `마을 Lv.${xpResult.level} 달성!`,
         tone: 'levelup',
+        delaySec: 0.24,
       });
+      playLevelUpSound();
+    } else {
+      playBuildSound();
     }
+
+    const fxEvent: BuildingFxEvent = {
+      id: nextEventId('fx'),
+      instanceId: newObject.instanceId,
+      worldX: foot.x,
+      worldY: foot.y,
+      kind: 'build',
+    };
 
     set((state) => ({
       town: nextTown,
       mapStructureVersion: state.mapStructureVersion + 1,
       floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
+      buildingFxQueue: [...state.buildingFxQueue, fxEvent],
       statusMessage: `${def.name}을(를) 건설했습니다! (+${def.buildXp} XP)`,
     }));
 
@@ -525,29 +606,49 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     const center = tileToWorldCenter(x, y);
     const floatEvents: FloatingTextEvent[] = [
       {
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: center.x,
-        worldY: center.y - 20,
+        worldY: center.y - 18,
         text: `-${roadCost}G`,
         tone: 'cost',
+      },
+      {
+        id: nextEventId('ft'),
+        worldX: center.x,
+        worldY: center.y - 42,
+        text: `+${roadXp} XP`,
+        tone: 'xp',
+        delaySec: 0.12,
       },
     ];
 
     if (xpResult.levelsGained > 0) {
       floatEvents.push({
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: center.x,
-        worldY: center.y - 46,
+        worldY: center.y - 68,
         text: `마을 Lv.${xpResult.level} 달성!`,
         tone: 'levelup',
+        delaySec: 0.24,
       });
+      playLevelUpSound();
+    } else {
+      playBuildSound();
     }
+
+    const fxEvent: BuildingFxEvent = {
+      id: nextEventId('fx'),
+      worldX: center.x,
+      worldY: center.y,
+      kind: 'build',
+    };
 
     set((state) => ({
       town: nextTown,
       mapStructureVersion: state.mapStructureVersion + 1,
       floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
-      statusMessage: `포장 도로를 설치했습니다 (-${roadCost}G)`,
+      buildingFxQueue: [...state.buildingFxQueue, fxEvent],
+      statusMessage: `포장 도로를 설치했습니다 (-${roadCost}G · +${roadXp} XP)`,
     }));
 
     void persistTownImmediately(nextTown, set);
@@ -564,8 +665,8 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     const def = getBuildingDefinition(target.definitionId);
     if (!def) return false;
 
-    // 제자리 클릭 시 이동 모드만 종료
     if (target.x === x && target.y === y) {
+      playClickSound();
       set({
         interactionMode: { type: 'inspect' },
         selectedObjectId: instanceId,
@@ -590,8 +691,9 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     }
 
     const nowIso = new Date().toISOString();
+    const movedObj: PlacedObject = { ...target, x, y };
     const nextObjects = current.map.objects.map((o) =>
-      o.instanceId === instanceId ? { ...o, x, y } : o,
+      o.instanceId === instanceId ? movedObj : o,
     );
 
     const nextTown: TownSaveData = {
@@ -603,11 +705,23 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       },
     };
 
+    const foot = getObjectFootOrigin(movedObj);
+    const fxEvent: BuildingFxEvent = {
+      id: nextEventId('fx'),
+      instanceId,
+      worldX: foot.x,
+      worldY: foot.y,
+      kind: 'build',
+    };
+
+    playBuildSound();
+
     set((state) => ({
       town: nextTown,
       interactionMode: { type: 'inspect' },
       selectedObjectId: instanceId,
       mapStructureVersion: state.mapStructureVersion + 1,
+      buildingFxQueue: [...state.buildingFxQueue, fxEvent],
       statusMessage: `${def.name}을(를) 새 위치로 이동했습니다. (레벨·금고 유지)`,
     }));
 
@@ -646,13 +760,22 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     };
 
     const origin = getObjectFloatOrigin(target);
+    const foot = getObjectFootOrigin(target);
     const floatEvent: FloatingTextEvent = {
-      id: nextFloatingId(),
+      id: nextEventId('ft'),
       worldX: origin.x,
       worldY: origin.y,
       text: `+${refund.toLocaleString()}G 환급`,
       tone: 'gold',
     };
+    const fxEvent: BuildingFxEvent = {
+      id: nextEventId('fx'),
+      worldX: foot.x,
+      worldY: foot.y,
+      kind: 'demolish',
+    };
+
+    playDemolishSound();
 
     set((state) => ({
       town: nextTown,
@@ -661,6 +784,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       interactionMode: { type: 'inspect' },
       mapStructureVersion: state.mapStructureVersion + 1,
       floatingTextQueue: [...state.floatingTextQueue, floatEvent],
+      buildingFxQueue: [...state.buildingFxQueue, fxEvent],
       statusMessage: `${def.name}을(를) 철거하고 ${refund.toLocaleString()}G를 환급받았습니다.`,
     }));
 
@@ -720,37 +844,52 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     };
 
     const origin = getObjectFloatOrigin(target);
+    const foot = getObjectFootOrigin(target);
     const floatEvents: FloatingTextEvent[] = [
       {
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
         worldY: origin.y,
         text: `Lv.${nextLevel} 업그레이드!`,
         tone: 'levelup',
       },
       {
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
-        worldY: origin.y - 26,
+        worldY: origin.y - 28,
         text: `+${stats.upgradeXp} XP`,
         tone: 'xp',
+        delaySec: 0.14,
       },
     ];
 
     if (xpResult.levelsGained > 0) {
       floatEvents.push({
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
-        worldY: origin.y - 52,
+        worldY: origin.y - 56,
         text: `마을 Lv.${xpResult.level} 달성!`,
         tone: 'levelup',
+        delaySec: 0.28,
       });
+      playLevelUpSound();
+    } else {
+      playUpgradeSound();
     }
+
+    const fxEvent: BuildingFxEvent = {
+      id: nextEventId('fx'),
+      instanceId,
+      worldX: foot.x,
+      worldY: foot.y,
+      kind: 'upgrade',
+    };
 
     set((state) => ({
       town: nextTown,
       floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
-      statusMessage: `${def.name}이(가) Lv.${nextLevel}(으)로 업그레이드되었습니다!`,
+      buildingFxQueue: [...state.buildingFxQueue, fxEvent],
+      statusMessage: `${def.name}이(가) Lv.${nextLevel}(으)로 업그레이드되었습니다! (+${stats.upgradeXp} XP)`,
     }));
 
     void persistTownImmediately(nextTown, set);
@@ -769,6 +908,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       return 0;
     }
 
+    const def = getBuildingDefinition(target.definitionId);
     const gainedXp = getCollectionXp(collected);
     const xpResult = applyXpGain(
       current.resources.level,
@@ -802,32 +942,56 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       map: nextMap,
     };
 
+    // 버그 수정: 골드(+G)와 경험치(+XP)가 겹치지 않게 두 줄/시간차로 함께 표시
     const origin = getObjectFloatOrigin(target);
     const floatEvents: FloatingTextEvent[] = [
       {
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
         worldY: origin.y,
         text: `+${collected.toLocaleString()}G`,
         tone: 'gold',
+        delaySec: 0,
+      },
+      {
+        id: nextEventId('ft'),
+        worldX: origin.x,
+        worldY: origin.y - 26,
+        text: `+${gainedXp.toLocaleString()} XP`,
+        tone: 'xp',
+        delaySec: 0.14,
       },
     ];
 
     if (xpResult.levelsGained > 0) {
       floatEvents.push({
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: origin.x,
-        worldY: origin.y - 30,
+        worldY: origin.y - 54,
         text: `마을 Lv.${xpResult.level} 달성!`,
         tone: 'levelup',
+        delaySec: 0.28,
       });
+      playLevelUpSound();
+    } else {
+      playCollectSound();
     }
 
     set((state) => ({
       town: nextTown,
       floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
-      statusMessage: `+${collected.toLocaleString()}G를 수금했습니다 (+${gainedXp} XP)`,
+      statusMessage: `${def?.name ?? '건물'} 수금: +${collected.toLocaleString()}G / +${gainedXp} XP`,
     }));
+
+    showCollectFeedback(
+      {
+        title: `${def?.name ?? '건물'} 수금 완료`,
+        gold: collected,
+        xp: gainedXp,
+        leveledUpTo: xpResult.levelsGained > 0 ? xpResult.level : null,
+      },
+      set,
+    );
 
     void persistTownImmediately(nextTown, set);
     return collected;
@@ -838,24 +1002,40 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     if (!current) return 0;
 
     let totalCollected = 0;
+    let totalGainedXp = 0;
     let collectedBuildings = 0;
     const floatEvents: FloatingTextEvent[] = [];
     const nowIso = new Date().toISOString();
 
+    // 건물별 수금량 및 경험치를 일관되게 합산하고 각 건물 위에 골드+XP를 시간차로 연출
     const nextObjects = current.map.objects.map((o) => {
       const amount = getCollectableGold(o);
       if (amount <= 0) return o;
 
+      const buildingXp = getCollectionXp(amount);
       totalCollected += amount;
+      totalGainedXp += buildingXp;
       collectedBuildings += 1;
+
       const origin = getObjectFloatOrigin(o);
-      floatEvents.push({
-        id: nextFloatingId(),
-        worldX: origin.x,
-        worldY: origin.y,
-        text: `+${amount.toLocaleString()}G`,
-        tone: 'gold',
-      });
+      floatEvents.push(
+        {
+          id: nextEventId('ft'),
+          worldX: origin.x,
+          worldY: origin.y,
+          text: `+${amount.toLocaleString()}G`,
+          tone: 'gold',
+          delaySec: 0,
+        },
+        {
+          id: nextEventId('ft'),
+          worldX: origin.x,
+          worldY: origin.y - 26,
+          text: `+${buildingXp.toLocaleString()} XP`,
+          tone: 'xp',
+          delaySec: 0.14,
+        },
+      );
 
       return {
         ...o,
@@ -869,21 +1049,24 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       return 0;
     }
 
-    const gainedXp = getCollectionXp(totalCollected);
     const xpResult = applyXpGain(
       current.resources.level,
       current.resources.xp,
-      gainedXp,
+      totalGainedXp,
     );
 
     if (xpResult.levelsGained > 0 && floatEvents.length > 0) {
       floatEvents.push({
-        id: nextFloatingId(),
+        id: nextEventId('ft'),
         worldX: floatEvents[0].worldX,
-        worldY: floatEvents[0].worldY - 34,
+        worldY: floatEvents[0].worldY - 56,
         text: `마을 Lv.${xpResult.level} 달성!`,
         tone: 'levelup',
+        delaySec: 0.28,
       });
+      playLevelUpSound();
+    } else {
+      playCollectAllSound();
     }
 
     const nextTown: TownSaveData = {
@@ -904,8 +1087,18 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     set((state) => ({
       town: nextTown,
       floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
-      statusMessage: `${collectedBuildings}개 건물에서 총 +${totalCollected.toLocaleString()}G를 수금했습니다 (+${gainedXp} XP)`,
+      statusMessage: `${collectedBuildings}채 전체 수금: +${totalCollected.toLocaleString()}G / +${totalGainedXp.toLocaleString()} XP`,
     }));
+
+    showCollectFeedback(
+      {
+        title: `전체 수금 (${collectedBuildings}채)`,
+        gold: totalCollected,
+        xp: totalGainedXp,
+        leveledUpTo: xpResult.levelsGained > 0 ? xpResult.level : null,
+      },
+      set,
+    );
 
     void persistTownImmediately(nextTown, set);
     return totalCollected;
@@ -914,8 +1107,10 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
   setHoverInfo: (hoverInfo) => set({ hoverInfo }),
   setCameraSnapshot: (camera) => set({ camera }),
   setAssetSummary: (assetSummary) => set({ assetSummary }),
-  requestCameraReset: () =>
-    set((state) => ({ cameraResetToken: state.cameraResetToken + 1 })),
+  requestCameraReset: () => {
+    playClickSound();
+    set((state) => ({ cameraResetToken: state.cameraResetToken + 1 }));
+  },
 
   consumeFloatingTexts: () => {
     const queued = get().floatingTextQueue;
@@ -923,6 +1118,15 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       return [];
     }
     set({ floatingTextQueue: [] });
+    return queued;
+  },
+
+  consumeBuildingFx: () => {
+    const queued = get().buildingFxQueue;
+    if (queued.length === 0) {
+      return [];
+    }
+    set({ buildingFxQueue: [] });
     return queued;
   },
 }));

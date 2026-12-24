@@ -4,6 +4,7 @@ import {
   getBuildingDefinition,
   getTileDefinition,
 } from '../data/registry';
+import { playClickSound } from '../game/sound';
 import { useTownStore } from '../store/useTownStore';
 import type { BuildingDefinition } from '../types/world';
 import styles from './BuildDock.module.css';
@@ -169,7 +170,10 @@ export function BuildDock() {
                 className={`${styles.tabBtn} ${
                   activeTab === tab.id ? styles.tabActive : ''
                 }`}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  playClickSound();
+                  setActiveTab(tab.id);
+                }}
               >
                 {tab.label}
               </button>

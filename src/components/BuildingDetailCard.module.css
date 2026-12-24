@@ -1,5 +1,16 @@
 /* 선택된 건물 상세 팝업 카드 스타일 */
 
+@keyframes cardSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateX(14px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
 .card {
   position: fixed;
   top: 108px;
@@ -15,6 +26,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  animation: cardSlideIn 0.22s var(--ease-spring) forwards;
 }
 
 .header {
