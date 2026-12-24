@@ -1,0 +1,319 @@
+/* 선택된 건물 상세 팝업 카드 스타일 */
+
+.card {
+  position: fixed;
+  top: 108px;
+  right: 16px;
+  z-index: var(--z-detail);
+  width: 316px;
+  padding: 15px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-cream-strong);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  background: var(--surface-soft-sand);
+  border: 1px solid var(--border-warm);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.thumbImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.thumbFallback {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.levelPill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint-soft);
+  color: var(--accent-mint-hover);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.metaSub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.closeBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.closeBtn:hover {
+  background: var(--surface-soft-sand);
+}
+
+.penaltyBox {
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--accent-terracotta-soft);
+  border: 1px solid rgba(217, 119, 87, 0.35);
+  color: #8f351b;
+  font-size: 11.5px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.penaltyTitle {
+  font-weight: 800;
+}
+
+.vaultBox {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1px solid var(--border-warm);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.vaultHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.vaultValue {
+  font-weight: 800;
+  color: #8c5711;
+  font-variant-numeric: tabular-nums;
+}
+
+.vaultTrack {
+  width: 100%;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.vaultFill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #f8d26d 0%, #e5a93b 100%);
+  transition: width 0.25s ease;
+}
+
+.statList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-sand);
+  font-size: 12px;
+}
+
+.statRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.statLabel {
+  color: var(--text-secondary);
+}
+
+.statValue {
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.statGood {
+  color: var(--accent-mint-hover);
+}
+
+.statWarn {
+  color: #b54524;
+}
+
+.nextPreview {
+  font-size: 11px;
+  color: var(--accent-mint-hover);
+  font-weight: 700;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-warm-strong);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btnFull {
+  width: 100%;
+  border: 1.5px solid var(--border-warm);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 800;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.btnFull:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btnFull:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnCollect {
+  background: linear-gradient(135deg, #f8cf65 0%, #e5a93b 100%);
+  border-color: #cf9024;
+  color: #4f2f08;
+}
+
+.btnCollect:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f3c44f 0%, #d89828 100%);
+}
+
+.btnUpgrade {
+  background: var(--accent-mint);
+  border-color: var(--accent-mint-hover);
+  color: #fffdf8;
+}
+
+.btnUpgrade:hover:not(:disabled) {
+  background: var(--accent-mint-hover);
+}
+
+.subRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btnSecondary {
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.btnSecondary:hover {
+  background: var(--surface-soft-sand);
+}
+
+.btnDanger {
+  border: 1.5px solid rgba(212, 93, 93, 0.35);
+  background: var(--accent-danger-soft);
+  color: #a63434;
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.btnDanger:hover {
+  background: rgba(212, 93, 93, 0.22);
+}
+
+.confirmBox {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: #fff5f5;
+  border: 1.5px solid rgba(212, 93, 93, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: #8f2d2d;
+  line-height: 1.45;
+}
+
+.confirmDangerBtn {
+  border: none;
+  background: var(--accent-danger);
+  color: #ffffff;
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.confirmDangerBtn:hover {
+  background: #bf4949;
+}

@@ -1,0 +1,43 @@
+[
+  {
+    "id": "grass",
+    "name": "잔디",
+    "description": "건물과 나무, 도로를 자유롭게 배치할 수 있는 푸른 잔디밭입니다.",
+    "assetPath": "/assets/tiles/grass.png",
+    "buildable": true,
+    "walkable": true,
+    "placeholder": {
+      "fillColor": "#86c166",
+      "strokeColor": "#6ca54f",
+      "accentColor": "#a2d682"
+    }
+  },
+  {
+    "id": "water",
+    "name": "물",
+    "description": "마을에 생기를 더하는 맑은 연못과 물길입니다.",
+    "assetPath": "/assets/tiles/water.png",
+    "buildable": false,
+    "walkable": false,
+    "placeholder": {
+      "fillColor": "#5bb3d6",
+      "strokeColor": "#4096ba",
+      "accentColor": "#87d3ee"
+    }
+  },
+  {
+    "id": "road",
+    "name": "포장 도로",
+    "description": "상점과 인접하면 손님이 원활히 방문해 수익 페널티가 사라집니다.",
+    "assetPath": "/assets/tiles/road.png",
+    "buildable": false,
+    "walkable": true,
+    "buildCost": 20,
+    "buildXp": 5,
+    "placeholder": {
+      "fillColor": "#cbbba0",
+      "strokeColor": "#a8977c",
+      "accentColor": "#dfd2bc"
+    }
+  }
+]

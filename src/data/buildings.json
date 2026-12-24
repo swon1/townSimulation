@@ -1,0 +1,152 @@
+[
+  {
+    "id": "house_cottage",
+    "name": "아담한 코티지",
+    "category": "residential",
+    "categoryLabel": "주택",
+    "description": "따뜻한 지붕이 돋보이는 1×1 소형 전원 주택입니다.",
+    "size": {
+      "width": 1,
+      "height": 1
+    },
+    "assetPath": "/assets/buildings/house_cottage.png",
+    "anchorOffsetY": 0,
+    "buildCost": 100,
+    "buildXp": 20,
+    "maxLevel": 20,
+    "baseGoldPerHour": 240,
+    "baseVaultCapacity": 120,
+    "basePopulation": 4,
+    "populationPerLevel": 2,
+    "baseWorkers": 0,
+    "workerLevelInterval": 0,
+    "goldGrowthPerLevel": 0.22,
+    "vaultGrowthPerLevel": 0.2,
+    "placeholder": {
+      "baseColor": "#e7a46c",
+      "accentColor": "#c95b45",
+      "heightPx": 96,
+      "badge": "주택"
+    }
+  },
+  {
+    "id": "house_townhouse",
+    "name": "벽돌 타운하우스",
+    "category": "residential",
+    "categoryLabel": "주택",
+    "description": "여러 가구가 함께 지낼 수 있는 2×2 중형 벽돌 주택입니다.",
+    "size": {
+      "width": 2,
+      "height": 2
+    },
+    "assetPath": "/assets/buildings/house_townhouse.png",
+    "anchorOffsetY": 0,
+    "buildCost": 260,
+    "buildXp": 45,
+    "maxLevel": 20,
+    "baseGoldPerHour": 540,
+    "baseVaultCapacity": 300,
+    "basePopulation": 10,
+    "populationPerLevel": 4,
+    "baseWorkers": 0,
+    "workerLevelInterval": 0,
+    "goldGrowthPerLevel": 0.22,
+    "vaultGrowthPerLevel": 0.2,
+    "placeholder": {
+      "baseColor": "#d9886a",
+      "accentColor": "#8b4536",
+      "heightPx": 152,
+      "badge": "주택"
+    }
+  },
+  {
+    "id": "shop_bakery",
+    "name": "동네 빵집",
+    "category": "commercial",
+    "categoryLabel": "상점",
+    "description": "매일 아침 고소한 빵 냄새가 퍼지는 1×1 골목 상점입니다.",
+    "size": {
+      "width": 1,
+      "height": 1
+    },
+    "assetPath": "/assets/buildings/shop_bakery.png",
+    "anchorOffsetY": 0,
+    "buildCost": 150,
+    "buildXp": 30,
+    "maxLevel": 20,
+    "baseGoldPerHour": 600,
+    "baseVaultCapacity": 250,
+    "basePopulation": 0,
+    "populationPerLevel": 0,
+    "baseWorkers": 2,
+    "workerLevelInterval": 2,
+    "goldGrowthPerLevel": 0.25,
+    "vaultGrowthPerLevel": 0.24,
+    "placeholder": {
+      "baseColor": "#f1c97a",
+      "accentColor": "#c87b2d",
+      "heightPx": 104,
+      "badge": "상점"
+    }
+  },
+  {
+    "id": "shop_cafe",
+    "name": "테라스 카페",
+    "category": "commercial",
+    "categoryLabel": "상점",
+    "description": "야외 좌석이 마련된 여유로운 2×2 마을 인기 카페입니다.",
+    "size": {
+      "width": 2,
+      "height": 2
+    },
+    "assetPath": "/assets/buildings/shop_cafe.png",
+    "anchorOffsetY": 0,
+    "buildCost": 360,
+    "buildXp": 65,
+    "maxLevel": 20,
+    "baseGoldPerHour": 1320,
+    "baseVaultCapacity": 600,
+    "basePopulation": 0,
+    "populationPerLevel": 0,
+    "baseWorkers": 5,
+    "workerLevelInterval": 2,
+    "goldGrowthPerLevel": 0.25,
+    "vaultGrowthPerLevel": 0.24,
+    "placeholder": {
+      "baseColor": "#7eb7b2",
+      "accentColor": "#3d7a76",
+      "heightPx": 144,
+      "badge": "상점"
+    }
+  },
+  {
+    "id": "nature_oak",
+    "name": "참나무",
+    "category": "nature",
+    "categoryLabel": "꾸미기",
+    "description": "마을 곳곳에 시원한 그늘을 만들어 주는 1×1 참나무입니다.",
+    "size": {
+      "width": 1,
+      "height": 1
+    },
+    "assetPath": "/assets/nature/nature_oak.png",
+    "anchorOffsetY": 0,
+    "buildCost": 30,
+    "buildXp": 8,
+    "maxLevel": 1,
+    "baseGoldPerHour": 0,
+    "baseVaultCapacity": 0,
+    "basePopulation": 0,
+    "populationPerLevel": 0,
+    "baseWorkers": 0,
+    "workerLevelInterval": 0,
+    "goldGrowthPerLevel": 0,
+    "vaultGrowthPerLevel": 0,
+    "placeholder": {
+      "baseColor": "#579e54",
+      "accentColor": "#3c743a",
+      "heightPx": 112,
+      "badge": "꾸미기"
+    }
+  }
+]
