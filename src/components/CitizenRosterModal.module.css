@@ -1,0 +1,167 @@
+/* '마을 주민 명부' 카드형 모달 스타일 */
+
+.rosterModal {
+  max-width: 680px !important;
+}
+
+.summaryBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.filterGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filterBtn {
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.filterActive {
+  background: var(--accent-mint);
+  border-color: var(--accent-mint-hover);
+  color: #fffdf8;
+}
+
+.searchInput {
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-primary);
+  border-radius: var(--radius-pill);
+  padding: 6px 13px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  width: 190px;
+  user-select: text;
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--accent-mint);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.citizenCard {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1.5px solid var(--border-warm);
+  text-align: left;
+  width: 100%;
+}
+
+.citizenCard:hover {
+  border-color: var(--accent-mint);
+  background: #f5fbf7;
+}
+
+.portrait {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--surface-soft-sand);
+  border: 1px solid var(--border-warm);
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.portraitImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.topLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.nameWrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.statusPill {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.statusWalking {
+  background: var(--accent-mint-soft);
+  color: var(--accent-mint-hover);
+}
+
+.jobLine {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1f6480;
+}
+
+.activityLine {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.emptyText {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 28px 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

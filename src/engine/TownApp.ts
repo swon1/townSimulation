@@ -9,6 +9,7 @@ import {
   isCoinBubbleReady,
 } from '../game/economy';
 import { useAtmosphereStore } from '../store/useAtmosphereStore';
+import { useCitizenStore } from '../store/useCitizenStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TownMapData, WorldPoint } from '../types/world';
 import { AssetManager } from './AssetManager';
@@ -35,6 +36,7 @@ export class TownApp {
   private resizeObserver: ResizeObserver | null = null;
   private unsubscribeTownStore: (() => void) | null = null;
   private unsubscribeAtmosphereStore: (() => void) | null = null;
+  private unsubscribeCitizenStore: (() => void) | null = null;
 
   private isDestroyed = false;
   private lastStructureVersion = -1;
@@ -87,12 +89,29 @@ export class TownApp {
     useTownStore.getState().setAssetSummary(assetSummary);
 
     // 2) 아이소메트릭 월드 렌더러 + 스크린 대기 오버레이 연결
-    const renderer = new IsoWorldRenderer(assetManager, (skyHex) => {
-      if (this.app && !this.isDestroyed) {
-        this.app.renderer.background.color = skyHex;
-      }
-    });
+    const renderer = new IsoWorldRenderer(
+      assetManager,
+      (skyHex) => {
+        if (this.app && !this.isDestroyed) {
+          this.app.renderer.background.color = skyHex;
+        }
+      },
+      {
+        onAutonomousEvent: (kind, aId, bId) => {
+          useCitizenStore.getState().recordAutonomousEvent(kind, aId, bId);
+        },
+        onSightseeing: (citizenId, buildingName) => {
+          useCitizenStore.getState().recordSightseeing(citizenId, buildingName);
+        },
+      },
+    );
     this.renderer = renderer;
+
+    useCitizenStore
+      .getState()
+      .setWorldPositionResolver((id) =>
+        this.renderer?.citizenManager.getCitizenWorldPosition(id) ?? null,
+      );
 
     app.stage.addChild(
       renderer.rootContainer,
@@ -221,6 +240,15 @@ export class TownApp {
         christmasDecor: atmo.christmasDecor,
       });
     });
+
+    // 9) 시민 스토어 초기 동기화 및 구독
+    const initialCitizens = useCitizenStore.getState();
+    renderer.citizenManager.syncCitizens(initialCitizens.citizens);
+    renderer.citizenManager.setSelectedCitizen(initialCitizens.selectedCitizenId);
+    this.unsubscribeCitizenStore = useCitizenStore.subscribe((citState) => {
+      this.renderer?.citizenManager.syncCitizens(citState.citizens);
+      this.renderer?.citizenManager.setSelectedCitizen(citState.selectedCitizenId);
+    });
   }
 
   private handleWorldClick(worldPoint: WorldPoint): void {
@@ -267,8 +295,16 @@ export class TownApp {
       return;
     }
 
+    // 산책 중인 SD 시민 클릭 시 시민 상세 카드 표시
+    const clickedCitizenId = renderer.hitTestCitizen(worldPoint);
+    if (clickedCitizenId) {
+      useCitizenStore.getState().selectCitizen(clickedCitizenId);
+      return;
+    }
+
     const pickedObj = renderer.pickObjectAtWorldPoint(worldPoint);
     if (pickedObj) {
+      useCitizenStore.getState().selectCitizen(null);
       const def = getBuildingDefinition(pickedObj.definitionId);
       if (def && def.baseGoldPerHour > 0) {
         const stats = getBuildingLevelStats(def, pickedObj.level);
@@ -282,6 +318,9 @@ export class TownApp {
 
     if (state.selectedObjectId) {
       state.selectObject(null);
+    }
+    if (useCitizenStore.getState().selectedCitizenId) {
+      useCitizenStore.getState().selectCitizen(null);
     }
   }
 
@@ -299,6 +338,15 @@ export class TownApp {
     }
     if (state.isSettingsOpen) {
       state.setSettingsOpen(false);
+      return;
+    }
+    const citState = useCitizenStore.getState();
+    if (citState.isRosterOpen) {
+      citState.setRosterOpen(false);
+      return;
+    }
+    if (citState.selectedCitizenId) {
+      citState.selectCitizen(null);
       return;
     }
     if (state.selectedObjectId) {
@@ -324,6 +372,10 @@ export class TownApp {
 
     this.unsubscribeAtmosphereStore?.();
     this.unsubscribeAtmosphereStore = null;
+
+    this.unsubscribeCitizenStore?.();
+    this.unsubscribeCitizenStore = null;
+    useCitizenStore.getState().setWorldPositionResolver(null);
 
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

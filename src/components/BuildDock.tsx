@@ -133,30 +133,8 @@ export function BuildDock() {
       )}
 
       <div className={styles.dockRow}>
-        {/* 좌측: 호버 타일 미니 정보 카드 */}
-        <div className={styles.hoverMiniCard}>
-          <div className={styles.hoverTitle}>
-            <span>
-              {hoverInfo?.objectDef
-                ? `${hoverInfo.objectDef.name} (Lv.${hoverInfo.object?.level ?? 1})`
-                : hoverInfo
-                  ? hoverInfo.tileDef.name
-                  : '마을 탐색 중'}
-            </span>
-            <span className={styles.hoverCoord}>
-              {hoverInfo ? `(${hoverInfo.tileX}, ${hoverInfo.tileY})` : '드래그/휠'}
-            </span>
-          </div>
-          <div>
-            {hoverInfo?.objectDef
-              ? '클릭해 수금하거나 상세 정보를 확인하세요.'
-              : hoverInfo
-                ? hoverInfo.tileDef.buildable
-                  ? '빈 잔디 · 건설 가능'
-                  : `${hoverInfo.tileDef.name} · 건설 불가`
-                : '건물을 클릭해 수금·업그레이드·이동할 수 있어요.'}
-          </div>
-        </div>
+        {/* 좌측 공간은 실시간 마을 소식 티커(TownNewsTicker)에 양보 */}
+        <div aria-hidden="true" />
 
         {/* 중앙: 카테고리 탭 + 건물 건설 도크 */}
         <div className={styles.dockCard}>

@@ -120,6 +120,15 @@ interface TownStoreState {
   upgradeObject: (instanceId: string) => boolean;
   collectFromObject: (instanceId: string) => number;
   collectAllGold: () => number;
+  /** 시민 대화/간식 선물 보상 지급 (골드+XP 가산, 2줄 플로팅 텍스트, 중앙 배너, 효과음 통합) */
+  grantCitizenReward: (params: {
+    title: string;
+    gold: number;
+    xp: number;
+    worldX: number;
+    worldY: number;
+    isGift?: boolean;
+  }) => void;
 
   // 엔진 브릿지
   setHoverInfo: (info: HoverInfo | null) => void;
@@ -1102,6 +1111,86 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
 
     void persistTownImmediately(nextTown, set);
     return totalCollected;
+  },
+
+  grantCitizenReward: ({ title, gold, xp, worldX, worldY, isGift }) => {
+    const current = get().town;
+    if (!current) return;
+
+    const safeGold = Math.max(0, Math.floor(gold));
+    const safeXp = Math.max(0, Math.floor(xp));
+    const xpResult = applyXpGain(
+      current.resources.level,
+      current.resources.xp,
+      safeXp,
+    );
+    const nowIso = new Date().toISOString();
+
+    const nextTown: TownSaveData = {
+      ...current,
+      savedAt: nowIso,
+      resources: {
+        ...current.resources,
+        gold: current.resources.gold + safeGold,
+        level: xpResult.level,
+        xp: xpResult.xp,
+      },
+    };
+
+    const floatEvents: FloatingTextEvent[] = [];
+    if (safeGold > 0) {
+      floatEvents.push({
+        id: nextEventId('ft'),
+        worldX,
+        worldY: worldY - 48,
+        text: `+${safeGold.toLocaleString()}G`,
+        tone: 'gold',
+        delaySec: 0,
+      });
+    }
+    if (safeXp > 0) {
+      floatEvents.push({
+        id: nextEventId('ft'),
+        worldX,
+        worldY: worldY - 74,
+        text: `+${safeXp.toLocaleString()} XP`,
+        tone: 'xp',
+        delaySec: 0.14,
+      });
+    }
+    if (xpResult.levelsGained > 0) {
+      floatEvents.push({
+        id: nextEventId('ft'),
+        worldX,
+        worldY: worldY - 102,
+        text: `마을 Lv.${xpResult.level} 달성!`,
+        tone: 'levelup',
+        delaySec: 0.28,
+      });
+      playLevelUpSound();
+    } else if (isGift) {
+      playUpgradeSound();
+    } else {
+      playCollectSound();
+    }
+
+    set((state) => ({
+      town: nextTown,
+      floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
+      statusMessage: `${title}: +${safeGold.toLocaleString()}G / +${safeXp.toLocaleString()} XP`,
+    }));
+
+    showCollectFeedback(
+      {
+        title,
+        gold: safeGold,
+        xp: safeXp,
+        leveledUpTo: xpResult.levelsGained > 0 ? xpResult.level : null,
+      },
+      set,
+    );
+
+    void persistTownImmediately(nextTown, set);
   },
 
   setHoverInfo: (hoverInfo) => set({ hoverInfo }),

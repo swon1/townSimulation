@@ -143,6 +143,11 @@
   color: #9b3d22;
 }
 
+.rosterBtn:hover {
+  border-color: var(--accent-mint);
+  background: #f3fbf7;
+}
+
 .rightGroup {
   pointer-events: auto;
   display: flex;

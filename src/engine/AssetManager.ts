@@ -1,4 +1,5 @@
 import { Texture } from 'pixi.js';
+import { CITIZEN_SPRITE_COUNT } from '../game/citizenNames';
 import type { BuildingDefinition, TileDefinition } from '../types/world';
 import {
   HALF_TILE_HEIGHT,
@@ -13,7 +14,7 @@ import {
  * 1) public/assets/ 경로에서 투명 PNG 또는 WebP 스프라이트를 우선 로드합니다.
  * 2) 실제 이미지 파일이 존재하지 않거나 로드에 실패한 경우에만
  *    2배 해상도(HiDPI) 임시 플레이스홀더 텍스처를 1회 생성하여 캐싱합니다.
- * 3) 이후 해당 경로에 실제 이미지를 추가하고 새로고침하면 코드 변경 없이 자동 전환됩니다.
+ * 3) Phase 3-B 확장: public/assets/citizens/citizen_01.png ~ citizen_06.png 로드 + SD 치비 폴백 지원.
  */
 
 export interface LoadedAssetEntry {
@@ -22,14 +23,37 @@ export interface LoadedAssetEntry {
   isPlaceholder: boolean;
 }
 
-/** 플레이스홀더 캔버스 렌더링 배율 (확대 시 선명도 유지용 2x 해상도) */
 const PLACEHOLDER_SCALE = 2;
+
+const CITIZEN_FALLBACK_PALETTES: ReadonlyArray<{
+  hair: string;
+  outfit: string;
+  accent: string;
+  shoes: string;
+  hat?: string;
+}> = [
+  { hair: '#6b4938', outfit: '#fff5e4', accent: '#c96f4b', shoes: '#7a523c' }, // 제빵사
+  { hair: '#4a372c', outfit: '#fdf6e9', accent: '#6fa68a', shoes: '#6d503d' }, // 바리스타
+  { hair: '#4e382b', outfit: '#f7df8b', accent: '#8cbbe0', shoes: '#7b533e' }, // 가디건 소녀
+  { hair: '#3c312b', outfit: '#89a8c9', accent: '#f5ebd8', shoes: '#9c7150' }, // 후드 청년
+  { hair: '#845d3f', outfit: '#f2a488', accent: '#8bc2a1', shoes: '#7a523b', hat: '#ebd199' }, // 정원사
+  { hair: '#4a382e', outfit: '#e8dcc6', accent: '#7f9668', shoes: '#6e4b36', hat: '#b87a4b' }, // 베레모 작가
+];
+
+/** SD 시민 변형 인덱스(0~5)에 대응하는 정적 에셋 경로를 반환합니다. */
+export function getCitizenAssetPath(variant: number): string {
+  const safeIdx =
+    ((Math.floor(variant) % CITIZEN_SPRITE_COUNT) + CITIZEN_SPRITE_COUNT) %
+    CITIZEN_SPRITE_COUNT;
+  return `/assets/citizens/citizen_0${safeIdx + 1}.png`;
+}
 
 export class AssetManager {
   private readonly tileEntries = new Map<string, LoadedAssetEntry>();
   private readonly buildingEntries = new Map<string, LoadedAssetEntry>();
+  private readonly citizenEntries = new Map<number, LoadedAssetEntry>();
 
-  /** 지형 타일 및 건물·자연물 에셋을 일괄 프리로드합니다. */
+  /** 지형 타일, 건물·자연물, SD 시민 에셋을 일괄 프리로드합니다. */
   async preloadAll(
     tiles: readonly TileDefinition[],
     buildings: readonly BuildingDefinition[],
@@ -68,17 +92,35 @@ export class AssetManager {
       }
     });
 
-    await Promise.all([...tileTasks, ...buildingTasks]);
+    const citizenTasks = Array.from({ length: CITIZEN_SPRITE_COUNT }, async (_, idx) => {
+      const assetPath = getCitizenAssetPath(idx);
+      const texture = await this.tryLoadSpriteTexture(assetPath);
+      if (texture) {
+        this.citizenEntries.set(idx, {
+          texture,
+          assetPath,
+          isPlaceholder: false,
+        });
+      } else {
+        this.citizenEntries.set(idx, {
+          texture: this.createCitizenFallbackTexture(idx),
+          assetPath,
+          isPlaceholder: true,
+        });
+      }
+    });
 
-    const allEntries = [
+    await Promise.all([...tileTasks, ...buildingTasks, ...citizenTasks]);
+
+    const coreEntries = [
       ...this.tileEntries.values(),
       ...this.buildingEntries.values(),
     ];
-    const placeholders = allEntries.filter((e) => e.isPlaceholder).length;
-    const loadedSprites = allEntries.length - placeholders;
+    const placeholders = coreEntries.filter((e) => e.isPlaceholder).length;
+    const loadedSprites = coreEntries.length - placeholders;
 
     return {
-      total: allEntries.length,
+      total: coreEntries.length,
       loadedSprites,
       placeholders,
     };
@@ -100,10 +142,17 @@ export class AssetManager {
     return entry;
   }
 
-  /**
-   * public/assets 경로에서 실제 PNG/WebP 이미지인지 검증 후 텍스처로 변환합니다.
-   * Vite 개발 서버의 SPA fallback(text/html 반환)을 안전하게 걸러냅니다.
-   */
+  getCitizenEntry(variant: number): LoadedAssetEntry {
+    const safeIdx =
+      ((Math.floor(variant) % CITIZEN_SPRITE_COUNT) + CITIZEN_SPRITE_COUNT) %
+      CITIZEN_SPRITE_COUNT;
+    const entry = this.citizenEntries.get(safeIdx);
+    if (!entry) {
+      throw new Error(`SD 시민 에셋이 로드되지 않았습니다: ${safeIdx}`);
+    }
+    return entry;
+  }
+
   private async tryLoadSpriteTexture(assetPath: string): Promise<Texture | null> {
     try {
       const response = await fetch(assetPath, { cache: 'no-cache' });
@@ -131,8 +180,124 @@ export class AssetManager {
   }
 
   /**
-   * 이미지 파일이 없는 지형 타일용 임시 플레이스홀더 텍스처를 생성합니다.
+   * SD 시민 이미지 파일이 없을 때 사용하는 고디테일 파스텔 2.2등신 SD 치비 폴백 텍스처
+   * 발끝(가로 중앙, 세로 최하단)이 정확히 (0.5, 1.0)에 맞도록 렌더링합니다.
    */
+  private createCitizenFallbackTexture(variant: number): Texture {
+    const pal =
+      CITIZEN_FALLBACK_PALETTES[variant % CITIZEN_FALLBACK_PALETTES.length];
+    const w = 128;
+    const h = 160;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return Texture.EMPTY;
+
+    const cx = w / 2;
+    const outline = '#5c4030';
+
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 1) 신발 (발끝이 y = h - 4 에 닿음)
+    ctx.fillStyle = pal.shoes;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx - 12, h - 10, 10, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(cx + 12, h - 10, 10, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 2) 몸통 (파스텔 코트/원피스)
+    ctx.fillStyle = pal.outfit;
+    ctx.beginPath();
+    ctx.moveTo(cx - 18, 92);
+    ctx.quadraticCurveTo(cx - 26, 126, cx - 22, 146);
+    ctx.lineTo(cx + 22, 146);
+    ctx.quadraticCurveTo(cx + 26, 126, cx + 18, 92);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 앞치마/포인트 배색
+    ctx.fillStyle = pal.accent;
+    ctx.beginPath();
+    ctx.roundRect(cx - 14, 104, 28, 38, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // 3) 뒷머리 볼륨
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.arc(cx, 58, 37, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 4) 얼굴 (2.2등신 둥근 볼)
+    ctx.fillStyle = '#ffeedd';
+    ctx.beginPath();
+    ctx.ellipse(cx + 2, 66, 28, 25, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 5) 앞머리
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.arc(cx, 55, 33, Math.PI * 1.05, Math.PI * 1.98);
+    ctx.quadraticCurveTo(cx + 18, 58, cx + 6, 52);
+    ctx.quadraticCurveTo(cx - 8, 60, cx - 30, 56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 6) 눈 (따뜻한 브라운 + 하이라이트) & 발그레한 볼
+    ctx.fillStyle = '#4a3225';
+    ctx.beginPath();
+    ctx.ellipse(cx - 7, 68, 4.2, 5.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 14, 68, 4.2, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx - 8.5, 66, 1.8, 0, Math.PI * 2);
+    ctx.arc(cx + 12.5, 66, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 볼터치
+    ctx.fillStyle = 'rgba(244, 146, 134, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 15, 74, 5.5, 3.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 20, 74, 5.5, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 미소
+    ctx.strokeStyle = '#754b38';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(cx + 4, 74, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+
+    // 모자/베레모 옵션
+    if (pal.hat) {
+      ctx.fillStyle = pal.hat;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(cx, 32, 34, 13, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    const texture = Texture.from(canvas);
+    texture.source.scaleMode = 'linear';
+    return texture;
+  }
+
   private createTilePlaceholderTexture(def: TileDefinition): Texture {
     const width = TILE_WIDTH * PLACEHOLDER_SCALE;
     const height = TILE_HEIGHT * PLACEHOLDER_SCALE;
@@ -148,7 +313,6 @@ export class AssetManager {
     const hw = width / 2;
     const hh = height / 2;
 
-    // 2:1 마름모 외곽 경로
     ctx.beginPath();
     ctx.moveTo(hw, 1);
     ctx.lineTo(width - 1, hh);
@@ -156,19 +320,16 @@ export class AssetManager {
     ctx.lineTo(1, hh);
     ctx.closePath();
 
-    // 은은한 상하 그라데이션 채우기
     const grad = ctx.createLinearGradient(0, 0, 0, height);
     grad.addColorStop(0, def.placeholder.accentColor);
     grad.addColorStop(1, def.placeholder.fillColor);
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // 타일 경계선
     ctx.strokeStyle = def.placeholder.strokeColor;
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // 지형 구분을 위한 최소한의 패턴 힌트
     ctx.save();
     ctx.clip();
     if (def.id === 'water') {
@@ -197,10 +358,6 @@ export class AssetManager {
     return texture;
   }
 
-  /**
-   * 이미지 파일이 없는 건물·자연물용 임시 플레이스홀더 텍스처를 생성합니다.
-   * 실제 스프라이트와 동일하게 발끝(가로 중앙, 세로 최하단)이 (0.5, 1.0)에 맞도록 제작합니다.
-   */
   private createBuildingPlaceholderTexture(def: BuildingDefinition): Texture {
     const { width: tileW, height: tileH } = def.size;
     const logicalWidth = (tileW + tileH) * HALF_TILE_WIDTH;
@@ -223,7 +380,6 @@ export class AssetManager {
     const bottomY = logicalHeight;
     const centerX = logicalWidth / 2;
 
-    // 2:1 점유 영역 바닥 마름모의 4개 꼭짓점 (최남단이 정확히 bottomY에 닿음)
     const eastX = logicalWidth;
     const westX = 0;
     const northX = tileH * HALF_TILE_WIDTH;
@@ -234,7 +390,6 @@ export class AssetManager {
     const westY = bottomY - tileW * HALF_TILE_HEIGHT;
     const southY = bottomY;
 
-    // 1) 바닥 접지 그림자 / 점유 발판
     ctx.beginPath();
     ctx.moveTo(northX, northY);
     ctx.lineTo(eastX, eastY);
@@ -247,7 +402,6 @@ export class AssetManager {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // 2) 임시 플레이스홀더 가이드 프레임 (실제 에셋 투입 전 부피 및 Y-소팅 확인용)
     const padX = tileW === 1 && tileH === 1 ? 10 : 26;
     const boxLeft = padX;
     const boxRight = logicalWidth - padX;
@@ -257,12 +411,10 @@ export class AssetManager {
     const boxHeight = boxBottom - boxTop;
     const radius = 12;
 
-    // 반투명 가이드 카드
     this.drawRoundedRect(ctx, boxLeft, boxTop, boxWidth, boxHeight, radius);
     ctx.fillStyle = this.hexToRgba(def.placeholder.baseColor, 0.88);
     ctx.fill();
 
-    // 상단 컬러 헤더 띠
     ctx.save();
     this.drawRoundedRect(ctx, boxLeft, boxTop, boxWidth, boxHeight, radius);
     ctx.clip();
@@ -270,7 +422,6 @@ export class AssetManager {
     ctx.fillRect(boxLeft, boxTop, boxWidth, 24);
     ctx.restore();
 
-    // 점선 외곽선 (임시 플레이스홀더임을 명확히 구분)
     this.drawRoundedRect(ctx, boxLeft, boxTop, boxWidth, boxHeight, radius);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
     ctx.lineWidth = 2;
@@ -278,7 +429,6 @@ export class AssetManager {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 발끝 앵커 지시선
     ctx.beginPath();
     ctx.moveTo(centerX, boxBottom);
     ctx.lineTo(southX, southY - 2);
@@ -286,13 +436,11 @@ export class AssetManager {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // 발끝 기준점 마커
     ctx.beginPath();
     ctx.arc(southX, southY - 3, 3.2, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
 
-    // 텍스트 배지 (카테고리 · 크기)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
@@ -303,14 +451,13 @@ export class AssetManager {
       boxTop + 12,
     );
 
-    // 건물 한국어 이름
     ctx.fillStyle = '#1f2933';
-    ctx.font = tileW >= 2
-      ? '700 15px "Pretendard", "Malgun Gothic", sans-serif'
-      : '700 12px "Pretendard", "Malgun Gothic", sans-serif';
+    ctx.font =
+      tileW >= 2
+        ? '700 15px "Pretendard", "Malgun Gothic", sans-serif'
+        : '700 12px "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(def.name, centerX, boxTop + 24 + (boxHeight - 24) * 0.42);
 
-    // 임시 플레이스홀더 안내 텍스트
     ctx.fillStyle = 'rgba(31, 41, 51, 0.72)';
     ctx.font = '600 10px "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(
@@ -355,7 +502,6 @@ export class AssetManager {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
-  /** 생성된 모든 텍스처 리소스를 해제합니다. */
   destroy(): void {
     for (const entry of this.tileEntries.values()) {
       entry.texture.destroy(true);
@@ -363,7 +509,11 @@ export class AssetManager {
     for (const entry of this.buildingEntries.values()) {
       entry.texture.destroy(true);
     }
+    for (const entry of this.citizenEntries.values()) {
+      entry.texture.destroy(true);
+    }
     this.tileEntries.clear();
     this.buildingEntries.clear();
+    this.citizenEntries.clear();
   }
 }

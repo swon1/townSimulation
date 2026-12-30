@@ -22,6 +22,10 @@ import type {
 import type { AssetManager } from './AssetManager';
 import { AtmosphereLayer } from './AtmosphereLayer';
 import {
+  CitizenManager,
+  type CitizenManagerCallbacks,
+} from './CitizenManager';
+import {
   getFootprintMetrics,
   getTileDiamondPoints,
   HALF_TILE_HEIGHT,
@@ -54,6 +58,7 @@ interface BounceAnimation {
 export class IsoWorldRenderer {
   readonly rootContainer: Container;
   readonly atmosphereLayer: AtmosphereLayer;
+  readonly citizenManager: CitizenManager;
 
   private readonly groundLayer: Container;
   private readonly terrainDetailLayer: Container;
@@ -81,6 +86,7 @@ export class IsoWorldRenderer {
   constructor(
     assetManager: AssetManager,
     onSkyColorChange?: (hexColor: number) => void,
+    citizenCallbacks?: CitizenManagerCallbacks,
   ) {
     this.assetManager = assetManager;
 
@@ -106,6 +112,12 @@ export class IsoWorldRenderer {
     this.objectLayer.label = 'ObjectLayer';
     this.objectLayer.sortableChildren = true;
 
+    this.citizenManager = new CitizenManager(
+      this.objectLayer,
+      assetManager,
+      citizenCallbacks,
+    );
+
     this.atmosphereLayer = new AtmosphereLayer(onSkyColorChange);
     this.worldUiLayer = new WorldUiLayer();
 
@@ -129,6 +141,7 @@ export class IsoWorldRenderer {
     this.renderGroundTiles(map);
     this.renderTerrainConnections(map);
     this.renderObjects(map);
+    this.citizenManager.syncMap(map);
     this.applyMoveSourceDimming();
     this.drawSelectedHighlight();
     this.atmosphereLayer.syncMap(map);
@@ -152,6 +165,7 @@ export class IsoWorldRenderer {
     const seasonChanged = this.currentSeason !== config.season;
     this.currentSeason = config.season;
     this.atmosphereLayer.setConfig(config);
+    this.citizenManager.setAtmosphere(config.season, config.weather);
 
     // 계절 변경 시 지형 색감 틴트 및 겨울 서리 디테일 즉시 갱신
     this.groundLayer.tint = this.atmosphereLayer.getSeasonGroundTint();
@@ -211,8 +225,14 @@ export class IsoWorldRenderer {
   tick(deltaSeconds: number): void {
     const dt = Math.min(deltaSeconds, 0.1);
     this.updateBounceAnimations(dt);
+    this.citizenManager.tick(dt);
     this.worldUiLayer.tick(dt);
     this.atmosphereLayer.tick(dt);
+  }
+
+  /** 월드 좌표에서 산책 중인 SD 시민 클릭 여부를 검사합니다. */
+  hitTestCitizen(worldPoint: WorldPoint): string | null {
+    return this.citizenManager.hitTestCitizen(worldPoint);
   }
 
   /** 월드 좌표에서 코인 말풍선 클릭 여부를 검사합니다. */
@@ -849,6 +869,7 @@ export class IsoWorldRenderer {
 
   destroy(): void {
     this.removeGhostSprite();
+    this.citizenManager.destroy();
     this.terrainDetailGraphics.destroy();
     this.selectedGraphics.destroy();
     this.hoverGraphics.destroy();

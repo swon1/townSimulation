@@ -1,5 +1,5 @@
 /**
- * townSimulation (리치타운) 월드 및 Phase 1~3-A 도메인 타입 정의
+ * townSimulation (리치타운) 월드 및 Phase 1~3-B 도메인 타입 정의
  */
 
 /** 그리드(타일) 정수 좌표 */
@@ -43,24 +43,62 @@ export type WeatherType =
   | 'fog'
   | 'clouds';
 
+/** 시민 기분 상태 */
+export type CitizenMood = 'happy' | 'excited' | 'relaxed' | 'cozy';
+
+/** 시민 간 자율 상호작용 6종 */
+export type CitizenEventKind =
+  | 'greet'
+  | 'chat'
+  | 'highfive'
+  | 'coffee'
+  | 'photo'
+  | 'heart_walk';
+
+/** 마을에 거주하는 개별 한국인 SD 시민 데이터 */
+export interface CitizenData {
+  id: string;
+  /** 중복 없는 한국인 이름 (외자 포함: 김민수, 최 민, 한 솔 등) */
+  name: string;
+  /** 시민 직업 (동네 제빵사, 바리스타 등) */
+  job: string;
+  /** 사용할 SD 스프라이트 변형 인덱스 (0 ~ 5) */
+  spriteVariant: number;
+  /** 비 올 때 쓰는 파스텔 우산 색상 (Hex) */
+  umbrellaColor: number;
+  /** 겨울에 두르는 파스텔 목도리 색상 (Hex) */
+  scarfColor: number;
+  /** 현재 기분 상태 */
+  mood: CitizenMood;
+  /** 현재/최근 활동 요약 (주민 명부 및 상세 팝업 표시) */
+  recentActivity: string;
+  /** 마지막 대화하기 시각 (epoch ms, 쿨타임 관리) */
+  lastTalkAt: number;
+  /** 마지막 간식 선물 시각 (epoch ms, 쿨타임 관리) */
+  lastGiftAt: number;
+  /** 현재 맵 위에서 산책 중인지 여부 */
+  isWalking: boolean;
+}
+
+/** 좌측 하단 '실시간 마을 소식' 티커 항목 */
+export interface TownNewsItem {
+  id: string;
+  icon: string;
+  message: string;
+  createdAt: string;
+  citizenIds: string[];
+}
+
 /** 지형 타일 정의 (src/data/tiles.json 스키마) */
 export interface TileDefinition {
   id: TileId;
-  /** 화면에 표시되는 한국어 지형 이름 */
   name: string;
-  /** 지형 설명 */
   description: string;
-  /** public/assets 기준 스프라이트 경로 (PNG 또는 WebP) */
   assetPath: string;
-  /** 건물 배치 가능 여부 */
   buildable: boolean;
-  /** 보행 가능 여부 (향후 주민 AI 이동용) */
   walkable: boolean;
-  /** 도로 등 건설 가능한 타일의 건설 비용 (골드) */
   buildCost?: number;
-  /** 타일 건설 시 획득 경험치 */
   buildXp?: number;
-  /** 에셋 누락 시 임시 플레이스홀더에 사용하는 색상 정보 */
   placeholder: {
     fillColor: string;
     strokeColor: string;
@@ -71,49 +109,24 @@ export interface TileDefinition {
 /** 건물·자연물 정의 (src/data/buildings.json 스키마) */
 export interface BuildingDefinition {
   id: string;
-  /** 화면에 표시되는 한국어 명칭 */
   name: string;
-  /** 카테고리 (주택 / 상점 / 자연물) */
   category: BuildingCategory;
-  /** 카테고리 한국어 라벨 */
   categoryLabel: string;
-  /** 간단한 설명 */
   description: string;
-  /** 점유 타일 크기 (예: 1×1, 2×2) */
   size: TileSize;
-  /** public/assets 기준 스프라이트 경로 (PNG 또는 WebP) */
   assetPath: string;
-  /**
-   * 스프라이트 발끝(Anchor Bottom) 미세 보정값(논리 px)
-   * 그림자 여백 등으로 인해 발끝을 살짝 내리거나 올려야 할 때 사용
-   */
   anchorOffsetY: number;
-  /** 건설 비용 (골드) */
   buildCost: number;
-  /** 건설 시 획득 경험치 */
   buildXp: number;
-  /** 최대 업그레이드 레벨 (주택/상점 20, 자연물 1) */
   maxLevel: number;
-  /** Lv.1 기준 시간당 기본 수익 (골드/시간) */
   baseGoldPerHour: number;
-  /** Lv.1 기준 금고 최대 용량 (골드) */
   baseVaultCapacity: number;
-  /** Lv.1 기준 주택 제공 인구수 */
   basePopulation: number;
-  /** 레벨업당 추가 제공 인구수 (주택) */
   populationPerLevel: number;
-  /** Lv.1 기준 상점 필요 노동자 수 */
   baseWorkers: number;
-  /** 상점 필요 노동자 1명 증가 주기 (예: 2면 2레벨마다 +1명, 0이면 증가 없음) */
   workerLevelInterval: number;
-  /** 레벨당 시간당 수익 증가율 (예: 0.22 = +22%) */
   goldGrowthPerLevel: number;
-  /** 레벨당 금고 용량 증가율 (예: 0.20 = +20%) */
   vaultGrowthPerLevel: number;
-  /**
-   * 에셋 누락 시 임시 플레이스홀더 표시를 위한 메타 정보
-   * (실제 PNG/WebP 이미지가 존재하면 무시됨)
-   */
   placeholder: {
     baseColor: string;
     accentColor: string;
@@ -124,20 +137,13 @@ export interface BuildingDefinition {
 
 /** 맵 위에 실제로 배치된 오브젝트 인스턴스 */
 export interface PlacedObject {
-  /** 인스턴스 고유 ID (향후 멀티플레이 동기화/수정용) */
   instanceId: string;
-  /** buildings.json 의 정의 ID */
   definitionId: string;
-  /** 오브젝트 점유 영역의 북서쪽(기준) 타일 좌표 */
   x: number;
   y: number;
-  /** 현재 건물 레벨 (1 ~ 20) */
   level: number;
-  /** 건물 내부 금고에 누적된 골드 (최대 용량까지 누적) */
   storedGold: number;
-  /** 마지막 정산/수금 시각 (ISO 8601) */
   lastCollectedAt: string;
-  /** 배치 시각 (ISO 8601) */
   placedAt?: string;
 }
 
@@ -145,9 +151,7 @@ export interface PlacedObject {
 export interface TownMapData {
   width: number;
   height: number;
-  /** [y][x] 순서의 2차원 지형 ID 배열 */
   tiles: TileId[][];
-  /** 배치된 건물 및 자연물 목록 */
   objects: PlacedObject[];
 }
 
@@ -165,7 +169,6 @@ export interface FloatingTextEvent {
   worldY: number;
   text: string;
   tone: 'gold' | 'xp' | 'cost' | 'levelup';
-  /** 등장 전 시간차 지연(초) — 골드와 경험치가 겹치지 않게 연출 */
   delaySec?: number;
 }
 
@@ -178,7 +181,7 @@ export interface BuildingFxEvent {
   kind: 'build' | 'upgrade' | 'demolish';
 }
 
-/** 상단 중앙 수금·경험치 피드백 배너 데이터 */
+/** 상단 중앙 수금·보상·경험치 피드백 배너 데이터 */
 export interface CollectFeedbackBanner {
   id: string;
   title: string;
@@ -204,9 +207,7 @@ export interface HoverInfo {
   object: PlacedObject | null;
   objectDef: BuildingDefinition | null;
   objectAssetIsPlaceholder: boolean | null;
-  /** 건설·이동 모드에서의 배치 가능 여부 */
   placementValid?: boolean;
-  /** 배치 불가 시 한국어 안내 사유 */
   placementReason?: string | null;
 }
 

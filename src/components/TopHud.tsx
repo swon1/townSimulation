@@ -5,6 +5,7 @@ import {
 } from '../game/economy';
 import { playClickSound } from '../game/sound';
 import { useAtmosphereStore } from '../store/useAtmosphereStore';
+import { useCitizenStore } from '../store/useCitizenStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TimeOfDayMode } from '../types/world';
 import styles from './TopHud.module.css';
@@ -48,6 +49,7 @@ export function TopHud() {
   const isMuted = useAtmosphereStore((s) => s.isMuted);
   const setTimeMode = useAtmosphereStore((s) => s.setTimeMode);
   const toggleMute = useAtmosphereStore((s) => s.toggleMute);
+  const setRosterOpen = useCitizenStore((s) => s.setRosterOpen);
 
   const gold = town?.resources.gold ?? 0;
   const level = town?.resources.level ?? 1;
@@ -116,22 +118,20 @@ export function TopHud() {
               <span>{gold.toLocaleString()}G</span>
             </div>
 
-            <div
-              className={`${styles.statPill} ${
+            <button
+              type="button"
+              className={`${styles.statPill} ${styles.rosterBtn} ${
                 workforce.isShortage ? styles.workforceWarn : ''
               }`}
-              title={
-                workforce.isShortage
-                  ? '상점에 필요한 노동자보다 마을 인구가 부족해 수익 효율 페널티가 적용 중입니다. 주택을 늘리거나 업그레이드하세요.'
-                  : '마을 인구가 모든 상점의 필요 노동자를 충족하고 있습니다.'
-              }
+              onClick={() => setRosterOpen(true)}
+              title="클릭해 마을 주민 명부 보기"
             >
               <span aria-hidden="true">👥</span>
               <span>
                 인구 {workforce.totalPopulation}명 · 노동{' '}
                 {workforce.totalRequiredWorkers}/{workforce.totalPopulation}
               </span>
-            </div>
+            </button>
           </div>
         </div>
 

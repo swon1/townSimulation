@@ -1,0 +1,198 @@
+/* 시민 클릭 시 표시되는 우측 파스텔 상세 팝업 스타일 */
+
+@keyframes citizenCardIn {
+  0% {
+    opacity: 0;
+    transform: translateX(14px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.card {
+  position: fixed;
+  top: 108px;
+  right: 16px;
+  z-index: var(--z-detail);
+  width: 316px;
+  padding: 15px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-cream-strong);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: citizenCardIn 0.22s var(--ease-spring) forwards;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f4ead8 100%);
+  border: 1.5px solid var(--border-warm);
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.avatarImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.nameBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.jobPill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-sky-soft);
+  color: #1f6480;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.moodLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.closeBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.speechBubble {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1.5px solid var(--border-warm);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.activityBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft-sand);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.activityValue {
+  font-weight: 700;
+  color: var(--text-primary);
+  text-align: right;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.actionBtn {
+  width: 100%;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.actionBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.talkBtn {
+  border: 1.5px solid var(--accent-mint-hover);
+  background: var(--accent-mint);
+  color: #fffdf8;
+}
+
+.talkBtn:hover:not(:disabled) {
+  background: var(--accent-mint-hover);
+}
+
+.giftBtn {
+  border: 1.5px solid #cf9024;
+  background: linear-gradient(135deg, #f8cf65 0%, #e5a93b 100%);
+  color: #4f2f08;
+}
+
+.giftBtn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f3c44f 0%, #d89828 100%);
+}
+
+.rewardTag {
+  font-family: var(--font-display);
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.giftBtn .rewardTag {
+  background: rgba(255, 253, 245, 0.55);
+  color: #6b4316;
+}

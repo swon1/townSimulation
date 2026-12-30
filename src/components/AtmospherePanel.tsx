@@ -1,4 +1,5 @@
 import { useAtmosphereStore } from '../store/useAtmosphereStore';
+import { useCitizenStore } from '../store/useCitizenStore';
 import { useTownStore } from '../store/useTownStore';
 import type { SeasonType, WeatherType } from '../types/world';
 import styles from './AtmospherePanel.module.css';
@@ -36,9 +37,10 @@ export function AtmospherePanel() {
   const setPanelOpen = useAtmosphereStore((s) => s.setPanelOpen);
 
   const selectedObjectId = useTownStore((s) => s.selectedObjectId);
+  const selectedCitizenId = useCitizenStore((s) => s.selectedCitizenId);
 
-  // 건물 상세 팝업과 우측 상단 위치가 겹치지 않도록 자동 양보
-  if (selectedObjectId) {
+  // 건물 또는 시민 상세 팝업과 우측 상단 위치가 겹치지 않도록 자동 양보
+  if (selectedObjectId || selectedCitizenId) {
     return null;
   }
 

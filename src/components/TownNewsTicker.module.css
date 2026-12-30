@@ -1,0 +1,121 @@
+/* 좌측 하단 '실시간 마을 소식' 미니 티커 스타일 */
+
+.ticker {
+  position: fixed;
+  left: 16px;
+  bottom: 14px;
+  z-index: 16;
+  width: 286px;
+  border-radius: var(--radius-md);
+  background: var(--surface-cream);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.headerBtn {
+  width: 100%;
+  border: none;
+  background: rgba(246, 239, 226, 0.75);
+  color: var(--text-primary);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.headerBtn:hover {
+  transform: none;
+  background: var(--surface-soft-sand);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.headerTitle {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.countBadge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint-soft);
+  color: var(--accent-mint-hover);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.toggleLabel {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.previewOneLine {
+  padding: 7px 12px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-top: 1px solid var(--border-warm);
+}
+
+.feedList {
+  max-height: 152px;
+  overflow-y: auto;
+  padding: 6px 10px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border-warm);
+}
+
+.feedItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-ivory);
+  border: 1px solid rgba(124, 94, 64, 0.1);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.feedIcon {
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.feedBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.feedTime {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1060px) {
+  .ticker {
+    bottom: 138px;
+    width: 260px;
+  }
+}
