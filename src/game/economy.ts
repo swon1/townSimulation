@@ -1,24 +1,32 @@
-import { getBuildingDefinition, getTileDefinition } from '../data/registry';
+import {
+  getBuildingDefinition,
+  getTileDefinition,
+  isRoadOrBridgeTile,
+} from '../data/registry';
 import type {
   BuildingDefinition,
   PlacedObject,
+  RoadTileId,
   TileSize,
   TownMapData,
 } from '../types/world';
+import { getUnlockedBounds } from './worldGen';
 
 /**
- * 리치타운(Rich Town) Phase 2 순수 게임 경제 · 밸런스 · 배치 규칙 모듈
- * React 및 PixiJS에 대한 의존성이 없는 순수 함수로 구성됩니다.
+ * townSimulation (리치타운) Phase 4-B 순수 게임 경제 · 무제한 초월 레벨 · 도로 등급 보너스 모듈
  */
 
 export const INITIAL_TOWN_GOLD = 500;
 export const MAX_BUILDING_LEVEL = 20;
+/** 기본 해금 상한 레벨 (Lv.201부터 무제한 초월 레벨 진입) */
+export const MAX_STANDARD_LEVEL = 200;
+/** 초월 1레벨당 영구 수익 보너스 (+1.5%) */
+export const TRANSCENDENCE_BONUS_PER_LEVEL = 0.015;
 /** 오프라인 수익 최대 정산 시간 (12시간) */
 export const MAX_OFFLINE_SECONDS = 12 * 60 * 60;
-/** 오프라인 정산 모달을 띄우기 위한 최소 경과 시간 (10초) */
+/** 오프라인 정산 모달 최소 경과 시간 (10초) */
 export const MIN_OFFLINE_MODAL_SECONDS = 10;
 
-/** 레벨별 건물 계산 스탯 */
 export interface BuildingLevelStats {
   level: number;
   maxLevel: number;
@@ -26,43 +34,78 @@ export interface BuildingLevelStats {
   vaultCapacity: number;
   population: number;
   requiredWorkers: number;
-  /** 다음 레벨 업그레이드 비용 (최대 레벨이면 null) */
   upgradeCost: number | null;
-  /** 업그레이드 시 획득 경험치 */
   upgradeXp: number;
 }
 
-/** 마을 전체 인구 · 노동자 요약 */
 export interface TownWorkforceSummary {
   totalPopulation: number;
   totalRequiredWorkers: number;
   isShortage: boolean;
-  /** 인력 충족률 (0.3 ~ 1.0) */
   workerEfficiency: number;
 }
 
-/** 건물별 수익 효율 및 페널티 정보 */
 export interface BuildingEfficiencyInfo {
   multiplier: number;
   percent: number;
   isRoadConnected: boolean;
+  /** 인접 도로 중 최고 등급이 부여하는 추가 보너스 (%) */
+  roadBonusPercent: number;
   isWorkerShortage: boolean;
   penalties: string[];
 }
 
-/** 배치/이동 가능 여부 검증 결과 */
 export interface PlacementValidation {
   valid: boolean;
   reason: string | null;
+  isBridge?: boolean;
+  cost?: number;
 }
 
-/** 다음 마을 레벨 달성에 필요한 경험치 */
+/**
+ * Lv.1 ~ Lv.200 완만한 경험치 곡선 + Lv.201+ 무제한 초월 경험치 요구량
+ * - Lv.1→2: 180 XP, Lv.10: ~1,488 XP, Lv.50: ~13,600 XP, Lv.200: ~98,000 XP
+ */
 export function getXpRequiredForLevel(level: number): number {
   const safeLevel = Math.max(1, Math.floor(level));
-  return 100 + (safeLevel - 1) * 60;
+  if (safeLevel <= MAX_STANDARD_LEVEL) {
+    return Math.round(
+      180 + Math.pow(safeLevel - 1, 1.48) * 35 + (safeLevel - 1) * 45,
+    );
+  }
+  const transcend = safeLevel - MAX_STANDARD_LEVEL;
+  return Math.round(100_000 + transcend * 12_000);
 }
 
-/** 경험치 획득 및 레벨업 계산 */
+/** Lv.201 이상 초월 레벨 수 반환 (Lv.200 이하는 0) */
+export function getTranscendenceLevel(townLevel: number): number {
+  return Math.max(0, Math.floor(townLevel) - MAX_STANDARD_LEVEL);
+}
+
+/** 초월 레벨 + 도감 수집률(%)을 합산한 마을 전체 영구 수익 배율 */
+export function getGlobalIncomeMultiplier(
+  townLevel: number,
+  encyclopediaBonusRatio: number = 0,
+): {
+  multiplier: number;
+  transcendencePercent: number;
+  encyclopediaPercent: number;
+  totalBonusPercent: number;
+} {
+  const transcendLv = getTranscendenceLevel(townLevel);
+  const transcendRatio = transcendLv * TRANSCENDENCE_BONUS_PER_LEVEL;
+  const safeEncRatio = Math.max(0, encyclopediaBonusRatio);
+  const totalRatio = transcendRatio + safeEncRatio;
+
+  return {
+    multiplier: 1 + totalRatio,
+    transcendencePercent: Number((transcendRatio * 100).toFixed(1)),
+    encyclopediaPercent: Number((safeEncRatio * 100).toFixed(1)),
+    totalBonusPercent: Number((totalRatio * 100).toFixed(1)),
+  };
+}
+
+/** 경험치 획득 및 무제한 레벨업 계산 */
 export function applyXpGain(
   currentLevel: number,
   currentXp: number,
@@ -164,19 +207,24 @@ export function getTownWorkforceSummary(map: TownMapData): TownWorkforceSummary 
   };
 }
 
-/** 건물의 점유 영역 상하좌우 4방향에 도로 타일이 1칸 이상 인접해 있는지 검사합니다. */
-export function isBuildingAdjacentToRoad(
+/**
+ * 건물 점유 영역 4방향에 인접한 도로/다리 연결 여부와 최고 등급 도로 보너스(%)를 반환합니다.
+ */
+export function getAdjacentRoadInfo(
   map: TownMapData,
   x: number,
   y: number,
   size: TileSize,
-): boolean {
+): { isConnected: boolean; bestRoadBonusPercent: number } {
   const dirs: ReadonlyArray<[number, number]> = [
     [1, 0],
     [-1, 0],
     [0, 1],
     [0, -1],
   ];
+
+  let isConnected = false;
+  let bestBonus = 0;
 
   for (let dy = 0; dy < size.height; dy += 1) {
     for (let dx = 0; dx < size.width; dx += 1) {
@@ -188,7 +236,6 @@ export function isBuildingAdjacentToRoad(
         if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) {
           continue;
         }
-        // 자기 점유 영역 내부는 제외하고 외부 인접 타일만 검사
         if (
           nx >= x &&
           nx < x + size.width &&
@@ -197,17 +244,20 @@ export function isBuildingAdjacentToRoad(
         ) {
           continue;
         }
-        if (map.tiles[ny][nx] === 'road') {
-          return true;
+        const neighborTile = map.tiles[ny][nx];
+        if (isRoadOrBridgeTile(neighborTile)) {
+          isConnected = true;
+          const tileDef = getTileDefinition(neighborTile);
+          bestBonus = Math.max(bestBonus, tileDef.roadBonusPercent ?? 0);
         }
       }
     }
   }
 
-  return false;
+  return { isConnected, bestRoadBonusPercent: bestBonus };
 }
 
-/** 건물의 현재 수익 효율과 페널티 사유 목록을 계산합니다. */
+/** 건물의 현재 수익 효율(도로 등급 보너스 + 페널티)을 계산합니다. */
 export function getBuildingEfficiency(
   map: TownMapData,
   obj: PlacedObject,
@@ -219,6 +269,7 @@ export function getBuildingEfficiency(
       multiplier: 0,
       percent: 0,
       isRoadConnected: true,
+      roadBonusPercent: 0,
       isWorkerShortage: false,
       penalties: [],
     };
@@ -229,20 +280,22 @@ export function getBuildingEfficiency(
       multiplier: 1,
       percent: 100,
       isRoadConnected: true,
+      roadBonusPercent: 0,
       isWorkerShortage: false,
       penalties: [],
     };
   }
 
-  // 상점(commercial): 도로 인접 여부 및 마을 인력 충족 여부 검사
   const wf = workforce ?? getTownWorkforceSummary(map);
-  const isRoadConnected = isBuildingAdjacentToRoad(map, obj.x, obj.y, def.size);
+  const roadInfo = getAdjacentRoadInfo(map, obj.x, obj.y, def.size);
   const penalties: string[] = [];
   let multiplier = 1;
 
-  if (!isRoadConnected) {
+  if (!roadInfo.isConnected) {
     multiplier *= 0.6;
     penalties.push('도로와 인접하지 않아 손님 접근성이 떨어집니다 (-40%)');
+  } else if (roadInfo.bestRoadBonusPercent > 0) {
+    multiplier *= 1 + roadInfo.bestRoadBonusPercent / 100;
   }
 
   if (wf.isShortage) {
@@ -256,13 +309,13 @@ export function getBuildingEfficiency(
   return {
     multiplier,
     percent: Math.round(multiplier * 100),
-    isRoadConnected,
+    isRoadConnected: roadInfo.isConnected,
+    roadBonusPercent: roadInfo.bestRoadBonusPercent,
     isWorkerShortage: wf.isShortage,
     penalties,
   };
 }
 
-/** 코인 말풍선을 표시할 기준(금고 10% 이상 또는 최소 10G 이상)을 충족하는지 판정합니다. */
 export function isCoinBubbleReady(
   storedGold: number,
   vaultCapacity: number,
@@ -274,23 +327,19 @@ export function isCoinBubbleReady(
   return storedGold >= threshold;
 }
 
-/** 수금 시 실제 회수 가능한 정수 골드 */
 export function getCollectableGold(obj: PlacedObject): number {
   return Math.max(0, Math.floor(obj.storedGold));
 }
 
-/** 수금 골드량에 비례한 획득 경험치 계산 */
 export function getCollectionXp(collectedGold: number): number {
   if (collectedGold <= 0) return 0;
   return Math.max(2, Math.round(collectedGold * 0.12));
 }
 
-/** 건물 철거 시 환급되는 골드 (건설 비용의 50%) */
 export function getDemolishRefundGold(def: BuildingDefinition): number {
   return Math.floor(def.buildCost * 0.5);
 }
 
-/** 맵 점유 셀 맵을 생성합니다 (특정 instanceId 제외 가능). */
 function buildOccupancySet(
   map: TownMapData,
   ignoreInstanceId?: string,
@@ -311,7 +360,7 @@ function buildOccupancySet(
   return occupied;
 }
 
-/** 건물 배치 또는 이동 가능 여부를 검증합니다. */
+/** 건물 배치 또는 이동 가능 여부를 검증합니다 (해금 구역 + 레벨 해금 포함). */
 export function validateBuildingPlacement(
   map: TownMapData,
   x: number,
@@ -320,7 +369,20 @@ export function validateBuildingPlacement(
   currentGold: number,
   requiredCost: number,
   ignoreInstanceId?: string,
+  townLevel?: number,
+  unlockLevel?: number,
 ): PlacementValidation {
+  if (
+    townLevel !== undefined &&
+    unlockLevel !== undefined &&
+    townLevel < unlockLevel
+  ) {
+    return {
+      valid: false,
+      reason: `마을 Lv.${unlockLevel} 달성 시 해금되는 건물입니다.`,
+    };
+  }
+
   if (
     x < 0 ||
     y < 0 ||
@@ -328,6 +390,19 @@ export function validateBuildingPlacement(
     y + size.height > map.height
   ) {
     return { valid: false, reason: '맵 경계 밖에는 배치할 수 없습니다.' };
+  }
+
+  const unlocked = getUnlockedBounds(map.width, map.height, map.expansionStage);
+  if (
+    x < unlocked.minX ||
+    y < unlocked.minY ||
+    x + size.width - 1 > unlocked.maxX ||
+    y + size.height - 1 > unlocked.maxY
+  ) {
+    return {
+      valid: false,
+      reason: '잠긴 외곽 구역입니다. 상단의 [땅 확장]으로 먼저 해금해 주세요.',
+    };
   }
 
   const occupied = buildOccupancySet(map, ignoreInstanceId);
@@ -362,29 +437,34 @@ export function validateBuildingPlacement(
     };
   }
 
-  return { valid: true, reason: null };
+  return { valid: true, reason: null, cost: requiredCost };
 }
 
-/** 포장 도로 타일 설치 가능 여부를 검증합니다. */
+/**
+ * 5종 도로 등급 설치 · 기존 도로 업그레이드 덮어쓰기 · 물 위 자동 다리 검증
+ */
 export function validateRoadPlacement(
   map: TownMapData,
   x: number,
   y: number,
   currentGold: number,
+  roadTileId: RoadTileId = 'road',
+  townLevel: number = 1,
 ): PlacementValidation {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) {
     return { valid: false, reason: '맵 경계 밖에는 도로를 깔 수 없습니다.' };
   }
 
-  const tileId = map.tiles[y][x];
-  if (tileId === 'road') {
-    return { valid: false, reason: '이미 도로가 설치되어 있습니다.' };
-  }
-  if (tileId !== 'grass') {
-    const tileDef = getTileDefinition(tileId);
+  const unlocked = getUnlockedBounds(map.width, map.height, map.expansionStage);
+  if (
+    x < unlocked.minX ||
+    x > unlocked.maxX ||
+    y < unlocked.minY ||
+    y > unlocked.maxY
+  ) {
     return {
       valid: false,
-      reason: `${tileDef.name} 위에는 도로를 깔 수 없습니다.`,
+      reason: '잠긴 외곽 구역입니다. 상단의 [땅 확장]으로 먼저 해금해 주세요.',
     };
   }
 
@@ -393,25 +473,58 @@ export function validateRoadPlacement(
     return { valid: false, reason: '건물이 있는 자리에는 도로를 깔 수 없습니다.' };
   }
 
-  const roadDef = getTileDefinition('road');
-  const roadCost = roadDef.buildCost ?? 20;
-  if (currentGold < roadCost) {
+  const currentTile = map.tiles[y][x];
+  const isBridge = currentTile === 'water';
+
+  if (currentTile === 'bridge') {
+    return { valid: false, reason: '이미 아치 다리가 설치되어 있습니다.' };
+  }
+
+  if (!isBridge) {
+    const selectedRoadDef = getTileDefinition(roadTileId);
+    const unlockLv = selectedRoadDef.unlockLevel ?? 1;
+    if (townLevel < unlockLv) {
+      return {
+        valid: false,
+        reason: `${selectedRoadDef.name}은(는) 마을 Lv.${unlockLv}에 해금됩니다.`,
+      };
+    }
+
+    if (currentTile === roadTileId) {
+      return { valid: false, reason: `이미 ${selectedRoadDef.name}가 설치되어 있습니다.` };
+    }
+  }
+
+  const targetDef = getTileDefinition(isBridge ? 'bridge' : roadTileId);
+  const cost = targetDef.buildCost ?? (isBridge ? 40 : 20);
+
+  if (currentGold < cost) {
     return {
       valid: false,
-      reason: `골드가 부족합니다 (필요: ${roadCost.toLocaleString()}G)`,
+      reason: isBridge
+        ? `다리 건설 골드가 부족합니다 (필요: ${cost.toLocaleString()}G)`
+        : `골드가 부족합니다 (필요: ${cost.toLocaleString()}G)`,
+      isBridge,
+      cost,
     };
   }
 
-  return { valid: true, reason: null };
+  return {
+    valid: true,
+    reason: null,
+    isBridge,
+    cost,
+  };
 }
 
 /**
  * 경과 시간(초)만큼 모든 주택·상점의 금고에 수익을 누적합니다.
- * 1초 실시간 게임 루프와 최대 12시간 오프라인 정산 모두 동일한 로직을 사용합니다.
+ * - 초월 레벨 영구 보너스 + 도감 수집 보너스 + 도로 등급 인접 보너스 모두 반영
  */
 export function advanceMapEconomy(
   map: TownMapData,
   elapsedSeconds: number,
+  globalMultiplier: number = 1,
 ): {
   nextMap: TownMapData;
   totalAddedGold: number;
@@ -444,7 +557,8 @@ export function advanceMapEconomy(
     }
 
     const efficiency = getBuildingEfficiency(map, obj, def, workforce);
-    const effectiveGoldPerSec = (stats.goldPerHour * efficiency.multiplier) / 3600;
+    const effectiveGoldPerSec =
+      (stats.goldPerHour * efficiency.multiplier * globalMultiplier) / 3600;
     if (effectiveGoldPerSec <= 0) {
       return obj;
     }
@@ -487,7 +601,6 @@ export function advanceMapEconomy(
   };
 }
 
-/** 현재 마을 전체에서 수금 가능한 총 골드와 대상 건물 수를 계산합니다. */
 export function getTotalCollectableSummary(map: TownMapData): {
   totalGold: number;
   readyCount: number;
@@ -506,7 +619,6 @@ export function getTotalCollectableSummary(map: TownMapData): {
   return { totalGold, readyCount };
 }
 
-/** 초 단위 오프라인 경과 시간을 한국어 문자열로 포맷합니다. */
 export function formatElapsedKorean(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(safe / 3600);

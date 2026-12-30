@@ -1,5 +1,5 @@
 /**
- * townSimulation (리치타운) 월드 및 Phase 1~3-B 도메인 타입 정의
+ * townSimulation (리치타운) 월드 및 Phase 1~4-B 도메인 타입 정의
  */
 
 /** 그리드(타일) 정수 좌표 */
@@ -14,14 +14,46 @@ export interface WorldPoint {
   y: number;
 }
 
-/** 오브젝트가 차지하는 타일 크기 (가로 × 세로 타일 수) */
+/** 현재 카메라가 비추는 월드 공간 사각형 경계 */
+export interface ViewportWorldBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+/** 미니맵 클릭/드래그로 메인 카메라 이동을 요청할 때 사용하는 타겟 */
+export interface CameraFocusTarget {
+  id: number;
+  worldX: number;
+  worldY: number;
+}
+
+/** 현재 해금된 타일 사각형 경계 */
+export interface UnlockedBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  size: number;
+}
+
+/** 오브젝트가 차지하는 타일 크기 */
 export interface TileSize {
   width: number;
   height: number;
 }
 
-/** 지형 타일 ID */
-export type TileId = 'grass' | 'water' | 'road';
+/** 5종 등급 도로 타일 ID */
+export type RoadTileId =
+  | 'road'
+  | 'road_cobble'
+  | 'road_brick'
+  | 'road_garden'
+  | 'road_royal';
+
+/** 전체 지형 타일 ID */
+export type TileId = 'grass' | 'water' | 'hill' | 'bridge' | RoadTileId;
 
 /** 건물·자연물 분류 */
 export type BuildingCategory = 'residential' | 'commercial' | 'nature';
@@ -55,28 +87,32 @@ export type CitizenEventKind =
   | 'photo'
   | 'heart_walk';
 
+/** 100종 시민 직업 정의 (src/data/citizenJobs.json) */
+export interface CitizenJobDefinition {
+  id: string;
+  name: string;
+  theme: string;
+  icon: string;
+  /** 기본 SD 스프라이트에 은은하게 적용할 의상/분위기 틴트 (Hex) */
+  outfitTint: number;
+}
+
 /** 마을에 거주하는 개별 한국인 SD 시민 데이터 */
 export interface CitizenData {
   id: string;
-  /** 중복 없는 한국인 이름 (외자 포함: 김민수, 최 민, 한 솔 등) */
   name: string;
-  /** 시민 직업 (동네 제빵사, 바리스타 등) */
+  jobId: string;
   job: string;
-  /** 사용할 SD 스프라이트 변형 인덱스 (0 ~ 5) */
+  jobTheme: string;
+  jobIcon: string;
   spriteVariant: number;
-  /** 비 올 때 쓰는 파스텔 우산 색상 (Hex) */
+  outfitTint: number;
   umbrellaColor: number;
-  /** 겨울에 두르는 파스텔 목도리 색상 (Hex) */
   scarfColor: number;
-  /** 현재 기분 상태 */
   mood: CitizenMood;
-  /** 현재/최근 활동 요약 (주민 명부 및 상세 팝업 표시) */
   recentActivity: string;
-  /** 마지막 대화하기 시각 (epoch ms, 쿨타임 관리) */
   lastTalkAt: number;
-  /** 마지막 간식 선물 시각 (epoch ms, 쿨타임 관리) */
   lastGiftAt: number;
-  /** 현재 맵 위에서 산책 중인지 여부 */
   isWalking: boolean;
 }
 
@@ -99,6 +135,12 @@ export interface TileDefinition {
   walkable: boolean;
   buildCost?: number;
   buildXp?: number;
+  /** 도로 등급 해금 레벨 (1 ~ 200) */
+  unlockLevel?: number;
+  /** 도로 등급 (1 ~ 5) */
+  roadTier?: number;
+  /** 인접 상점에 부여하는 수익 보너스 (%) */
+  roadBonusPercent?: number;
   placeholder: {
     fillColor: string;
     strokeColor: string;
@@ -106,7 +148,7 @@ export interface TileDefinition {
   };
 }
 
-/** 건물·자연물 정의 (src/data/buildings.json 스키마) */
+/** 건물·자연물 정의 (Phase 4-B: 250종 티어·해금 레벨·스마트 폴백 지원) */
 export interface BuildingDefinition {
   id: string;
   name: string;
@@ -116,6 +158,16 @@ export interface BuildingDefinition {
   size: TileSize;
   assetPath: string;
   anchorOffsetY: number;
+  /** 소속 티어 (1 ~ 10) */
+  tier: number;
+  /** 테마 라벨 (예: 시골 마을, 베이커리 거리, 스카이 가든 등) */
+  themeLabel: string;
+  /** 건설 해금 필요 마을 레벨 (1 ~ 200) */
+  unlockLevel: number;
+  /** UI 및 폴백용 대표 이모지 아이콘 */
+  icon: string;
+  /** 실제 PNG 부재 시 기준 파스텔 스프라이트에 입히는 스마트 폴백 틴트 */
+  fallbackTint?: string;
   buildCost: number;
   buildXp: number;
   maxLevel: number;
@@ -151,6 +203,8 @@ export interface PlacedObject {
 export interface TownMapData {
   width: number;
   height: number;
+  seed: number;
+  expansionStage: number;
   tiles: TileId[][];
   objects: PlacedObject[];
 }
@@ -159,8 +213,64 @@ export interface TownMapData {
 export type InteractionMode =
   | { type: 'inspect' }
   | { type: 'build'; definitionId: string }
-  | { type: 'build_road' }
+  | { type: 'build_road'; roadTileId: RoadTileId }
   | { type: 'move'; instanceId: string };
+
+/** 미션 탭 종류 */
+export type MissionTab = 'repeatable' | 'daily' | 'weekly' | 'rpg';
+
+/** 미션 추적 지표 종류 */
+export type MissionMetric =
+  | 'collect_gold'
+  | 'collect_count'
+  | 'build_any'
+  | 'build_house'
+  | 'build_shop'
+  | 'build_road'
+  | 'build_bridge'
+  | 'build_nature'
+  | 'upgrade_building'
+  | 'talk_citizen'
+  | 'gift_citizen'
+  | 'expand_land'
+  | 'town_level'
+  | 'town_population'
+  | 'current_gold'
+  | 'total_buildings'
+  | 'max_building_level'
+  | 'expansion_stage'
+  | 'encyclopedia_buildings'
+  | 'encyclopedia_citizens';
+
+/** 미션 정의 */
+export interface MissionDefinition {
+  id: string;
+  tab: MissionTab;
+  branch?: string;
+  title: string;
+  description: string;
+  icon: string;
+  metric: MissionMetric;
+  /** 스냅샷 지표 여부 (true면 누적 카운터가 아니라 현재 마을 상태에서 직접 조회) */
+  isSnapshot?: boolean;
+  baseTarget: number;
+  rewardGold: number;
+  rewardXp: number;
+  /** 반복 미션용 티어당 목표/보상 증가 계수 */
+  targetGrowth?: number;
+  rewardGrowth?: number;
+}
+
+/** 일일/주간 보너스 상자 정의 */
+export interface MissionChestDefinition {
+  id: string;
+  tab: 'daily' | 'weekly';
+  requiredCompleted: number;
+  label: string;
+  icon: string;
+  rewardGold: number;
+  rewardXp: number;
+}
 
 /** PixiJS 월드 플로팅 텍스트 연출 이벤트 */
 export interface FloatingTextEvent {
@@ -172,7 +282,7 @@ export interface FloatingTextEvent {
   delaySec?: number;
 }
 
-/** 건설·업그레이드·철거 손맛(탄성 스케일 & 파티클) 연출 이벤트 */
+/** 건설·업그레이드·철거 손맛 연출 이벤트 */
 export interface BuildingFxEvent {
   id: string;
   instanceId?: string;
@@ -209,6 +319,7 @@ export interface HoverInfo {
   objectAssetIsPlaceholder: boolean | null;
   placementValid?: boolean;
   placementReason?: string | null;
+  isAutoBridge?: boolean;
 }
 
 /** 카메라 상태 스냅샷 */

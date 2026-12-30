@@ -6,9 +6,11 @@ import {
   getCollectableGold,
   getCollectionXp,
   getDemolishRefundGold,
+  getGlobalIncomeMultiplier,
   getTownWorkforceSummary,
 } from '../game/economy';
 import { playClickSound } from '../game/sound';
+import { useEncyclopediaStore } from '../store/useEncyclopediaStore';
 import { useTownStore } from '../store/useTownStore';
 import styles from './BuildingDetailCard.module.css';
 
@@ -56,13 +58,23 @@ export function BuildingDetailCard() {
 
   const workforce = getTownWorkforceSummary(town.map);
   const efficiency = getBuildingEfficiency(town.map, obj, def, workforce);
+  const encSummary = useEncyclopediaStore.getState().getBonusSummary();
+  const globalIncome = getGlobalIncomeMultiplier(
+    town.resources.level,
+    encSummary.totalBonusRatio,
+  );
+  const globalBonusPct = Number(
+    ((globalIncome.multiplier - 1) * 100).toFixed(1),
+  );
   const collectable = getCollectableGold(obj);
   const expectedXp = getCollectionXp(collectable);
   const vaultPercent =
     stats.vaultCapacity > 0
       ? Math.min(100, Math.round((obj.storedGold / stats.vaultCapacity) * 100))
       : 0;
-  const effectiveGoldPerHour = Math.round(stats.goldPerHour * efficiency.multiplier);
+  const effectiveGoldPerHour = Math.round(
+    stats.goldPerHour * efficiency.multiplier * globalIncome.multiplier,
+  );
   const refundGold = getDemolishRefundGold(def);
   const canAffordUpgrade =
     stats.upgradeCost !== null && town.resources.gold >= stats.upgradeCost;
@@ -152,10 +164,12 @@ export function BuildingDetailCard() {
         {isProductive && (
           <div className={styles.statRow}>
             <span className={styles.statLabel}>시간당 수익</span>
-            <span className={styles.statValue}>
+              <span className={styles.statValue}>
               {effectiveGoldPerHour.toLocaleString()}G/h
-              {efficiency.percent < 100
-                ? ` (기본 ${stats.goldPerHour.toLocaleString()}G)`
+              {efficiency.percent !== 100 || globalBonusPct > 0
+                ? ` (기본 ${stats.goldPerHour.toLocaleString()}G${
+                    globalBonusPct > 0 ? ` · 영구 +${globalBonusPct}%` : ''
+                  })`
                 : ''}
             </span>
           </div>
@@ -189,7 +203,11 @@ export function BuildingDetailCard() {
                   efficiency.isRoadConnected ? styles.statGood : styles.statWarn
                 }`}
               >
-                {efficiency.isRoadConnected ? '연결됨 (100%)' : '미연결 (-40%)'}
+                {efficiency.isRoadConnected
+                  ? efficiency.roadBonusPercent > 0
+                    ? `연결됨 (도로 보너스 +${efficiency.roadBonusPercent}%)`
+                    : '연결됨 (100%)'
+                  : '미연결 (-40%)'}
               </span>
             </div>
           </>

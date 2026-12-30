@@ -1,0 +1,193 @@
+/* 좌측 상단 미니 핀 퀘스트 트래커 */
+
+.tracker {
+  position: fixed;
+  top: 84px;
+  left: 16px;
+  width: 256px;
+  z-index: var(--z-hud);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-cream);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+}
+
+@media (max-width: 1260px) {
+  .tracker {
+    top: 146px;
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.headerTitle {
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.openAllBtn {
+  border: none;
+  background: transparent;
+  color: var(--accent-mint-hover);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: var(--radius-pill);
+}
+
+.openAllBtn:hover {
+  background: var(--accent-mint-soft);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1px solid var(--border-warm);
+}
+
+.cardReady {
+  border-color: #e5a93b;
+  background: #fffaf0;
+  box-shadow: 0 2px 8px rgba(229, 169, 59, 0.2);
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.titleWrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.unpinBtn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 6px;
+}
+
+.unpinBtn:hover {
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.progressRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.track {
+  flex: 1;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #64ba8c 0%, #4ca379 100%);
+  transition: width 0.25s ease;
+}
+
+.fillReady {
+  background: linear-gradient(90deg, #f8cf65 0%, #e5a93b 100%);
+}
+
+.ratio {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rewards {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9e6210;
+}
+
+.claimBtn {
+  border: 1px solid #cf9024;
+  background: linear-gradient(135deg, #f8cf65 0%, #e5a93b 100%);
+  color: #4f2f08;
+  border-radius: var(--radius-pill);
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.claimBtn:hover {
+  background: linear-gradient(135deg, #f3c44f 0%, #d89828 100%);
+}
+
+.doneLabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent-mint-hover);
+}
+
+@media (max-width: 960px) {
+  .tracker {
+    display: none;
+  }
+}

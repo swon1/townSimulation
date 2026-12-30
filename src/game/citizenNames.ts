@@ -1,5 +1,7 @@
+import { CITIZEN_JOB_DEFINITIONS } from '../data/registry';
 import type {
   CitizenEventKind,
+  CitizenJobDefinition,
   CitizenMood,
   SeasonType,
   TimeOfDayMode,
@@ -60,21 +62,17 @@ export const WINTER_SCARF_COLORS: readonly number[] = [
   0xc97b4b, // 시나몬
 ];
 
-/** 아기자기한 마을 주민 직업 목록 */
-export const CITIZEN_JOBS: readonly string[] = [
-  '동네 제빵사',
-  '카페 바리스타',
-  '마을 우체부',
-  '꽃집 정원사',
-  '동화 작가',
-  '거리 사진작가',
-  '목공 장인',
-  '피아노 선생님',
-  '도자기 공예가',
-  '고양이 집사',
-  '마을 건축가',
-  '자유 여행가',
-];
+/** 100종 한국어 시민 직업 정의 목록 (src/data/citizenJobs.json 연동) */
+export const CITIZEN_JOBS: readonly CitizenJobDefinition[] =
+  CITIZEN_JOB_DEFINITIONS;
+
+/** 인덱스에 따라 100종 직업을 고르게 배정합니다. */
+export function pickCitizenJob(index: number): CitizenJobDefinition {
+  const safeIdx =
+    ((Math.floor(index) % CITIZEN_JOBS.length) + CITIZEN_JOBS.length) %
+    CITIZEN_JOBS.length;
+  return CITIZEN_JOBS[safeIdx];
+}
 
 /** 기분별 한국어 표시 정보 */
 export const MOOD_LABELS: Record<CitizenMood, { label: string; emoji: string }> = {

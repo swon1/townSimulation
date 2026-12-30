@@ -1,14 +1,22 @@
 import type { Container } from 'pixi.js';
-import type { CameraSnapshot, WorldPoint } from '../types/world';
-import { getMapWorldBounds } from './IsometricMath';
+import type {
+  CameraSnapshot,
+  UnlockedBounds,
+  ViewportWorldBounds,
+  WorldPoint,
+} from '../types/world';
+import {
+  getMapWorldBounds,
+  HALF_TILE_HEIGHT,
+  HALF_TILE_WIDTH,
+} from './IsometricMath';
 
 /**
  * 카메라 컨트롤러 (CameraController)
  *
- * - 마우스 드래그로 월드 이동 (클릭 오작동 방지를 위한 드래그 임계값 4px 적용)
- * - 마우스 커서 위치를 기준점으로 삼는 부드러운 휠 줌 (0.5x ~ 2.5x)
- * - 맵 영역을 벗어나지 않도록 경계 클램핑 수행
- * - Phase 2 확장: 짧은 좌클릭(onWorldClick) 및 짧은 우클릭(onRightClick) 분리 전달
+ * - 100×100 초대형 월드 지원 (줌 범위 0.25x ~ 2.5x)
+ * - 초기 진입/시점 초기화 시 현재 해금된 중앙 구역에 보기 좋게 포커스
+ * - 미니맵 클릭·드래그 연동을 위한 panToWorld(wx, wy) 및 실시간 뷰포트 경계 제공
  */
 
 export interface CameraControllerOptions {
@@ -17,20 +25,22 @@ export interface CameraControllerOptions {
   mapWidth: number;
   mapHeight: number;
   onCameraChange?: (snapshot: CameraSnapshot) => void;
+  onViewportChange?: (bounds: ViewportWorldBounds) => void;
   onPointerHoverWorld?: (worldPoint: WorldPoint | null) => void;
   onWorldClick?: (worldPoint: WorldPoint) => void;
   onRightClick?: () => void;
 }
 
-const MIN_ZOOM = 0.5;
+const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2.5;
-const DEFAULT_ZOOM = 0.95;
+const DEFAULT_ZOOM = 0.85;
 const DRAG_THRESHOLD_PX = 4;
 
 export class CameraController {
   private readonly canvas: HTMLCanvasElement;
   private readonly worldContainer: Container;
   private readonly onCameraChange?: (snapshot: CameraSnapshot) => void;
+  private readonly onViewportChange?: (bounds: ViewportWorldBounds) => void;
   private readonly onPointerHoverWorld?: (worldPoint: WorldPoint | null) => void;
   private readonly onWorldClick?: (worldPoint: WorldPoint) => void;
   private readonly onRightClick?: () => void;
@@ -56,6 +66,7 @@ export class CameraController {
     this.mapWidth = options.mapWidth;
     this.mapHeight = options.mapHeight;
     this.onCameraChange = options.onCameraChange;
+    this.onViewportChange = options.onViewportChange;
     this.onPointerHoverWorld = options.onPointerHoverWorld;
     this.onWorldClick = options.onWorldClick;
     this.onRightClick = options.onRightClick;
@@ -64,7 +75,6 @@ export class CameraController {
     this.bindEvents();
   }
 
-  /** 맵 크기가 변경되었을 때 경계 계산 기준을 갱신합니다. */
   setMapSize(mapWidth: number, mapHeight: number): void {
     this.mapWidth = mapWidth;
     this.mapHeight = mapHeight;
@@ -72,42 +82,92 @@ export class CameraController {
     this.emitCameraChange();
   }
 
-  /** 맵 정중앙을 화면 중앙에 맞추고 기본 줌 배율로 초기화합니다. */
-  centerOnMap(targetZoom?: number): void {
+  /** 현재 해금 구역(예: 초기 중앙 16×16) 정중앙으로 카메라를 맞춥니다. */
+  centerOnUnlockedArea(unlocked?: UnlockedBounds, targetZoom?: number): void {
     const rect = this.canvas.getBoundingClientRect();
     const viewWidth = rect.width || window.innerWidth;
     const viewHeight = rect.height || window.innerHeight;
-    const bounds = getMapWorldBounds(this.mapWidth, this.mapHeight);
 
-    const fitZoomX = (viewWidth * 0.84) / bounds.width;
-    const fitZoomY = (viewHeight * 0.7) / bounds.height;
-    const autoZoom = Math.min(Math.max(Math.min(fitZoomX, fitZoomY), 0.65), 1.05);
+    let centerX: number;
+    let centerY: number;
+    let spanW: number;
+    let spanH: number;
+
+    if (unlocked) {
+      const midGx = (unlocked.minX + unlocked.maxX + 1) / 2;
+      const midGy = (unlocked.minY + unlocked.maxY + 1) / 2;
+      centerX = (midGx - midGy) * HALF_TILE_WIDTH;
+      centerY = (midGx + midGy) * HALF_TILE_HEIGHT;
+      // 너무 멀리 빠지지 않도록 초기 시점 기준 최대 24×24 비율로 쾌적하게 포커스
+      const focusTiles = Math.min(unlocked.size, 24);
+      spanW = focusTiles * 2 * HALF_TILE_WIDTH;
+      spanH = focusTiles * 2 * HALF_TILE_HEIGHT;
+    } else {
+      const bounds = getMapWorldBounds(this.mapWidth, this.mapHeight);
+      centerX = bounds.centerX;
+      centerY = bounds.centerY;
+      spanW = bounds.width;
+      spanH = bounds.height;
+    }
+
+    const fitZoomX = (viewWidth * 0.84) / spanW;
+    const fitZoomY = (viewHeight * 0.72) / spanH;
+    const autoZoom = Math.min(Math.max(Math.min(fitZoomX, fitZoomY), 0.52), 1.0);
 
     this.zoom = this.clampZoom(targetZoom ?? autoZoom);
     this.worldContainer.scale.set(this.zoom);
 
-    this.worldContainer.x = viewWidth / 2 - bounds.centerX * this.zoom;
-    this.worldContainer.y = viewHeight / 2 - bounds.centerY * this.zoom - 10;
+    this.worldContainer.x = viewWidth / 2 - centerX * this.zoom;
+    this.worldContainer.y = viewHeight / 2 - centerY * this.zoom - 10;
 
     this.clampPosition();
     this.emitCameraChange();
   }
 
-  /** 화면 크기 변경 시 카메라 위치를 안전 범위로 보정합니다. */
+  /** 지정한 월드 좌표 (worldX, worldY)가 화면 중앙에 오도록 즉시 이동합니다 (미니맵 연동). */
+  panToWorld(worldX: number, worldY: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const viewWidth = rect.width || window.innerWidth;
+    const viewHeight = rect.height || window.innerHeight;
+
+    this.worldContainer.x = viewWidth / 2 - worldX * this.zoom;
+    this.worldContainer.y = viewHeight / 2 - worldY * this.zoom;
+    this.clampPosition();
+    this.emitCameraChange();
+  }
+
+  /** 현재 카메라 화면이 비추는 월드 공간 사각형 경계를 반환합니다. */
+  getViewportWorldBounds(): ViewportWorldBounds {
+    const rect = this.canvas.getBoundingClientRect();
+    const viewWidth = rect.width || window.innerWidth;
+    const viewHeight = rect.height || window.innerHeight;
+
+    const minX = (0 - this.worldContainer.x) / this.zoom;
+    const maxX = (viewWidth - this.worldContainer.x) / this.zoom;
+    const minY = (0 - this.worldContainer.y) / this.zoom;
+    const maxY = (viewHeight - this.worldContainer.y) / this.zoom;
+
+    return { minX, maxX, minY, maxY };
+  }
+
   handleResize(): void {
     this.clampPosition();
     this.emitCameraChange();
   }
 
-  /** 현재 커서 위치를 기준으로 호버 상태를 다시 계산하도록 트리거합니다. */
   refreshHoverAtLastPointer(): void {
-    if (this.lastClientX === null || this.lastClientY === null || this.isDragging) {
+    if (
+      this.lastClientX === null ||
+      this.lastClientY === null ||
+      this.isDragging
+    ) {
       return;
     }
-    this.onPointerHoverWorld?.(this.clientToWorld(this.lastClientX, this.lastClientY));
+    this.onPointerHoverWorld?.(
+      this.clientToWorld(this.lastClientX, this.lastClientY),
+    );
   }
 
-  /** 클라이언트(뷰포트) 좌표를 월드 논리 좌표로 변환합니다. */
   clientToWorld(clientX: number, clientY: number): WorldPoint {
     const rect = this.canvas.getBoundingClientRect();
     const screenX = clientX - rect.left;
@@ -212,7 +272,6 @@ export class CameraController {
       this.canvas.releasePointerCapture(event.pointerId);
     }
 
-    // 드래그가 아닌 짧은 클릭만 게임 액션으로 전달
     if (!wasDragging) {
       if (button === 0) {
         const worldPt = this.clientToWorld(event.clientX, event.clientY);
@@ -221,7 +280,9 @@ export class CameraController {
         this.onRightClick?.();
       }
     } else if (event.target === this.canvas) {
-      this.onPointerHoverWorld?.(this.clientToWorld(event.clientX, event.clientY));
+      this.onPointerHoverWorld?.(
+        this.clientToWorld(event.clientX, event.clientY),
+      );
     }
   };
 
@@ -262,7 +323,9 @@ export class CameraController {
 
     this.lastClientX = event.clientX;
     this.lastClientY = event.clientY;
-    this.onPointerHoverWorld?.(this.clientToWorld(event.clientX, event.clientY));
+    this.onPointerHoverWorld?.(
+      this.clientToWorld(event.clientX, event.clientY),
+    );
   };
 
   private clampZoom(value: number): number {
@@ -300,6 +363,7 @@ export class CameraController {
 
   private emitCameraChange(): void {
     this.onCameraChange?.(this.getSnapshot());
+    this.onViewportChange?.(this.getViewportWorldBounds());
   }
 
   destroy(): void {

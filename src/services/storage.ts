@@ -6,6 +6,12 @@ import {
   MAX_BUILDING_LEVEL,
 } from '../game/economy';
 import {
+  DEFAULT_WORLD_SEED,
+  generateProceduralWorldTiles,
+  MAX_EXPANSION_STAGE,
+  WORLD_SIZE,
+} from '../game/worldGen';
+import {
   CURRENT_SAVE_VERSION,
   DEFAULT_LOCAL_TOWN_ID,
   type NeighborTownSummary,
@@ -16,37 +22,36 @@ import type { PlacedObject, TileId, TownMapData } from '../types/world';
 /**
  * 마을 데이터 영속성 추상화 인터페이스
  *
- * Phase 2에서는 브라우저 localStorage 어댑터(LocalTownStorage)를 완성하며,
- * 향후 온라인 멀티플레이(서로이웃 방문, Supabase/Firebase 연동) 시
- * 이 인터페이스의 원격 어댑터로 교체하기 쉽도록 순수 JSON 직렬화 포맷을 유지합니다.
+ * - Phase 4-A: saveVersion = 2 (100×100 확장 월드)
+ * - 기존 Phase 1~3-B(saveVersion: 1, 16×16) 세이브를 자동 감지해
+ *   중앙 해금 구역(42..57, 42..57)으로 무손실 마이그레이션합니다.
+ * - 향후 Supabase/Firebase 어댑터로 교체하기 쉽게 순수 JSON 직렬화 포맷을 유지합니다.
  */
 export interface TownStorageService {
-  /** 지정한 ID의 마을 데이터를 불러옵니다. 저장된 데이터가 없으면 null을 반환합니다. */
   loadTown(townId?: string): Promise<TownSaveData | null>;
-
-  /** 저장된 마을을 불러오거나, 없을 경우 초기 16×16 테스트 마을을 생성해 저장 후 반환합니다. */
   loadOrCreateTown(townId?: string): Promise<TownSaveData>;
-
-  /** 마을 데이터를 저장합니다. (saveVersion: 1, savedAt 자동 갱신) */
   saveTown(data: TownSaveData): Promise<TownSaveData>;
-
-  /** 마을 데이터를 초기 16×16 테스트 상태로 되돌립니다. */
   resetTown(townId?: string): Promise<TownSaveData>;
-
-  /**
-   * 방문 가능한 서로이웃 마을 목록을 조회합니다.
-   * (향후 Supabase/Firebase 온라인 연동 시 구현)
-   */
   listNeighborTowns(): Promise<NeighborTownSummary[]>;
 }
 
-const VALID_TILES = new Set<TileId>(['grass', 'water', 'road']);
+const VALID_TILES = new Set<TileId>([
+  'grass',
+  'water',
+  'road',
+  'road_cobble',
+  'road_brick',
+  'road_garden',
+  'road_royal',
+  'hill',
+  'bridge',
+]);
 
-/** 초기 테스트용 16×16 마을 세이브 데이터를 생성합니다. (초기 골드 500G) */
+/** 초기 100×100 (중앙 16×16 해금) 마을 세이브 데이터를 생성합니다. */
 export function createDefaultTownSaveData(
   townId: string = DEFAULT_LOCAL_TOWN_ID,
 ): TownSaveData {
-  const map = createInitialMapData();
+  const map = createInitialMapData(DEFAULT_WORLD_SEED);
   const workforce = getTownWorkforceSummary(map);
   const nowIso = new Date().toISOString();
 
@@ -68,8 +73,8 @@ export function createDefaultTownSaveData(
 }
 
 /**
- * 외부 JSON 또는 구버전(Phase 1) 로컬 데이터를 Phase 2 TownSaveData 규격으로 검증·정규화합니다.
- * 유효하지 않은 구조이면 명확한 한국어 오류를 발생시킵니다.
+ * 외부 JSON 또는 구버전(Phase 1~3-B, saveVersion: 1) 로컬 데이터를
+ * Phase 4-A TownSaveData(saveVersion: 2, 100×100) 규격으로 검증·마이그레이션합니다.
  */
 export function parseAndNormalizeTownSave(
   candidate: unknown,
@@ -87,7 +92,7 @@ export function parseAndNormalizeTownSave(
         ? raw.schemaVersion
         : null;
 
-  if (version !== CURRENT_SAVE_VERSION) {
+  if (version !== 1 && version !== CURRENT_SAVE_VERSION) {
     throw new Error(
       `지원하지 않는 세이브 버전입니다 (saveVersion: ${String(version)}).`,
     );
@@ -104,18 +109,18 @@ export function parseAndNormalizeTownSave(
     throw new Error('세이브 데이터의 맵(map) 정보가 손상되었습니다.');
   }
 
-  const width = Math.floor(rawMap.width);
-  const height = Math.floor(rawMap.height);
-  if (width < 4 || height < 4 || width > 64 || height > 64) {
-    throw new Error('맵 크기가 허용 범위(4×4 ~ 64×64)를 벗어났습니다.');
+  const srcWidth = Math.floor(rawMap.width);
+  const srcHeight = Math.floor(rawMap.height);
+  if (srcWidth < 4 || srcHeight < 4 || srcWidth > 200 || srcHeight > 200) {
+    throw new Error('맵 크기가 허용 범위를 벗어났습니다.');
   }
 
-  if (rawMap.tiles.length !== height) {
+  if (rawMap.tiles.length !== srcHeight) {
     throw new Error('지형 타일 행 개수가 맵 높이와 일치하지 않습니다.');
   }
 
-  const tiles: TileId[][] = rawMap.tiles.map((row: unknown) => {
-    if (!Array.isArray(row) || row.length !== width) {
+  const parsedSourceTiles: TileId[][] = rawMap.tiles.map((row: unknown) => {
+    if (!Array.isArray(row) || row.length !== srcWidth) {
       throw new Error('지형 타일 열 개수가 맵 너비와 일치하지 않습니다.');
     }
     return row.map((cell) => {
@@ -134,6 +139,41 @@ export function parseAndNormalizeTownSave(
         ? raw.updatedAt
         : nowIso;
   const savedAt = Number.isNaN(Date.parse(savedAtRaw)) ? nowIso : savedAtRaw;
+
+  const seed =
+    typeof rawMap.seed === 'number' && Number.isFinite(rawMap.seed)
+      ? Math.floor(rawMap.seed)
+      : DEFAULT_WORLD_SEED;
+
+  // v1 (16×16) → v2 (100×100) 중앙 이전 마이그레이션 여부 판정
+  const needsWorldMigration = srcWidth < WORLD_SIZE || srcHeight < WORLD_SIZE;
+  const finalWidth = needsWorldMigration ? WORLD_SIZE : srcWidth;
+  const finalHeight = needsWorldMigration ? WORLD_SIZE : srcHeight;
+  const offsetX = needsWorldMigration
+    ? Math.floor((finalWidth - srcWidth) / 2)
+    : 0;
+  const offsetY = needsWorldMigration
+    ? Math.floor((finalHeight - srcHeight) / 2)
+    : 0;
+
+  let finalTiles: TileId[][];
+  if (needsWorldMigration) {
+    // 100×100 시드 외곽 자연 지형을 생성한 뒤 기존 16×16 타일을 정중앙에 그대로 이식
+    finalTiles = generateProceduralWorldTiles(seed, WORLD_SIZE);
+    for (let y = 0; y < srcHeight; y += 1) {
+      for (let x = 0; x < srcWidth; x += 1) {
+        finalTiles[offsetY + y][offsetX + x] = parsedSourceTiles[y][x];
+      }
+    }
+  } else {
+    finalTiles = parsedSourceTiles;
+  }
+
+  const expansionStage =
+    typeof rawMap.expansionStage === 'number' &&
+    Number.isFinite(rawMap.expansionStage)
+      ? Math.max(0, Math.min(MAX_EXPANSION_STAGE, Math.floor(rawMap.expansionStage)))
+      : 0;
 
   const objects: PlacedObject[] = [];
   for (const item of rawMap.objects) {
@@ -169,11 +209,22 @@ export function parseAndNormalizeTownSave(
         ? obj.lastCollectedAt
         : savedAt;
 
+    const migratedX = Math.floor(obj.x) + offsetX;
+    const migratedY = Math.floor(obj.y) + offsetY;
+    if (
+      migratedX < 0 ||
+      migratedY < 0 ||
+      migratedX + def.size.width > finalWidth ||
+      migratedY + def.size.height > finalHeight
+    ) {
+      continue;
+    }
+
     objects.push({
       instanceId: obj.instanceId,
       definitionId: obj.definitionId,
-      x: Math.floor(obj.x),
-      y: Math.floor(obj.y),
+      x: migratedX,
+      y: migratedY,
       level,
       storedGold,
       lastCollectedAt,
@@ -181,11 +232,17 @@ export function parseAndNormalizeTownSave(
     });
   }
 
-  const normalizedMap: TownMapData = { width, height, tiles, objects };
+  const normalizedMap: TownMapData = {
+    width: finalWidth,
+    height: finalHeight,
+    seed,
+    expansionStage,
+    tiles: finalTiles,
+    objects,
+  };
   const workforce = getTownWorkforceSummary(normalizedMap);
 
   const rawRes = (raw.resources ?? {}) as Record<string, unknown>;
-  // Phase 1 구버전 마이그레이션: level 필드가 없으면 초기 골드를 500G로 보정
   const isLegacyPhase1 = typeof raw.saveVersion !== 'number';
   const gold =
     !isLegacyPhase1 &&
@@ -234,7 +291,7 @@ export function exportTownSaveToJson(data: TownSaveData): string {
   return JSON.stringify(payload, null, 2);
 }
 
-/** 문자열 JSON을 파싱하고 검증된 TownSaveData로 변환합니다. */
+/** 문자열 JSON을 파싱하고 검증·마이그레이션된 TownSaveData로 변환합니다. */
 export function importTownSaveFromJson(rawJson: string): TownSaveData {
   let parsed: unknown;
   try {
@@ -246,29 +303,43 @@ export function importTownSaveFromJson(rawJson: string): TownSaveData {
 }
 
 /**
- * Phase 2 완성형 로컬 저장소 어댑터: 브라우저 localStorage 사용
+ * 로컬 저장소 어댑터 (v2 우선 조회, v1 및 구 rich-town 키 자동 마이그레이션 폴백 지원)
  */
 export class LocalTownStorage implements TownStorageService {
-  private readonly keyPrefix = 'townSimulation:save:v1:';
+  private readonly keyPrefixV2 = 'townSimulation:save:v2:';
+  private readonly keyPrefixV1 = 'townSimulation:save:v1:';
   private readonly legacyKeyPrefix = 'rich-town:save:v1:';
 
-  private buildKey(townId: string): string {
-    return `${this.keyPrefix}${townId}`;
+  private buildKeyV2(townId: string): string {
+    return `${this.keyPrefixV2}${townId}`;
   }
 
   async loadTown(
     townId: string = DEFAULT_LOCAL_TOWN_ID,
   ): Promise<TownSaveData | null> {
     try {
-      const raw =
-        window.localStorage.getItem(this.buildKey(townId)) ??
+      const rawV2 = window.localStorage.getItem(this.buildKeyV2(townId));
+      const rawLegacy =
+        rawV2 ??
+        window.localStorage.getItem(`${this.keyPrefixV1}${townId}`) ??
         window.localStorage.getItem(`${this.legacyKeyPrefix}${townId}`);
-      if (!raw) {
+
+      if (!rawLegacy) {
         return null;
       }
 
-      const parsed: unknown = JSON.parse(raw);
-      return parseAndNormalizeTownSave(parsed, townId);
+      const parsed: unknown = JSON.parse(rawLegacy);
+      const normalized = parseAndNormalizeTownSave(parsed, townId);
+
+      // 구버전(v1)에서 마이그레이션된 경우 즉시 v2 키에 안전 백업 저장
+      if (!rawV2) {
+        window.localStorage.setItem(
+          this.buildKeyV2(normalized.townId),
+          JSON.stringify(normalized),
+        );
+      }
+
+      return normalized;
     } catch (error) {
       console.warn('[저장소] 로컬 마을 데이터를 불러오는 중 오류가 발생했습니다.', error);
       return null;
@@ -302,7 +373,7 @@ export class LocalTownStorage implements TownStorageService {
 
     try {
       window.localStorage.setItem(
-        this.buildKey(payload.townId),
+        this.buildKeyV2(payload.townId),
         JSON.stringify(payload),
       );
       return payload;
@@ -320,22 +391,16 @@ export class LocalTownStorage implements TownStorageService {
   }
 
   async listNeighborTowns(): Promise<NeighborTownSummary[]> {
-    // 향후 Supabase/Firebase 구현체에서 서로이웃 목록을 반환합니다.
     return [];
   }
 }
 
 let activeStorageService: TownStorageService = new LocalTownStorage();
 
-/** 현재 활성화된 저장소 서비스 인스턴스를 반환합니다. */
 export function getTownStorageService(): TownStorageService {
   return activeStorageService;
 }
 
-/**
- * 저장소 어댑터를 교체합니다.
- * 예: 온라인 연동 시 setTownStorageService(new SupabaseTownStorage()) 호출
- */
 export function setTownStorageService(service: TownStorageService): void {
   activeStorageService = service;
 }

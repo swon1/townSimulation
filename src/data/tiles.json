@@ -13,9 +13,22 @@
     }
   },
   {
+    "id": "hill",
+    "name": "완만한 언덕",
+    "description": "부드러운 경사가 있는 포근한 언덕 초원입니다. 건물과 도로를 배치할 수 있습니다.",
+    "assetPath": "/assets/tiles/hill.png",
+    "buildable": true,
+    "walkable": true,
+    "placeholder": {
+      "fillColor": "#79b55c",
+      "strokeColor": "#5f9845",
+      "accentColor": "#b4df90"
+    }
+  },
+  {
     "id": "water",
     "name": "물",
-    "description": "마을에 생기를 더하는 맑은 연못과 물길입니다.",
+    "description": "마을 외곽을 굽이치는 강과 연못입니다. 도로 도구로 클릭하면 자동으로 다리가 놓입니다.",
     "assetPath": "/assets/tiles/water.png",
     "buildable": false,
     "walkable": false,
@@ -28,16 +41,109 @@
   {
     "id": "road",
     "name": "포장 도로",
-    "description": "상점과 인접하면 손님이 원활히 방문해 수익 페널티가 사라집니다.",
+    "description": "1등급 기본 마을 도로입니다. 인접 상점의 도로 미연결 페널티를 해제합니다.",
     "assetPath": "/assets/tiles/road.png",
     "buildable": false,
     "walkable": true,
     "buildCost": 20,
     "buildXp": 5,
+    "unlockLevel": 1,
+    "roadTier": 1,
+    "roadBonusPercent": 0,
     "placeholder": {
       "fillColor": "#cbbba0",
       "strokeColor": "#a8977c",
       "accentColor": "#dfd2bc"
+    }
+  },
+  {
+    "id": "road_cobble",
+    "name": "자갈 산책로",
+    "description": "2등급 아기자기한 자갈길입니다. 인접 상점 수익에 +6% 보너스를 제공합니다.",
+    "assetPath": "/assets/tiles/road_cobble.png",
+    "buildable": false,
+    "walkable": true,
+    "buildCost": 45,
+    "buildXp": 10,
+    "unlockLevel": 5,
+    "roadTier": 2,
+    "roadBonusPercent": 6,
+    "placeholder": {
+      "fillColor": "#b9b6ae",
+      "strokeColor": "#938f86",
+      "accentColor": "#d6d3cb"
+    }
+  },
+  {
+    "id": "road_brick",
+    "name": "붉은 벽돌길",
+    "description": "3등급 유럽풍 벽돌 거리입니다. 인접 상점 수익에 +14% 보너스를 제공합니다.",
+    "assetPath": "/assets/tiles/road_brick.png",
+    "buildable": false,
+    "walkable": true,
+    "buildCost": 90,
+    "buildXp": 18,
+    "unlockLevel": 15,
+    "roadTier": 3,
+    "roadBonusPercent": 14,
+    "placeholder": {
+      "fillColor": "#c98b78",
+      "strokeColor": "#9f6655",
+      "accentColor": "#e0aa98"
+    }
+  },
+  {
+    "id": "road_garden",
+    "name": "꽃길 가로수길",
+    "description": "4등급 꽃 화단이 어우러진 산책 대로입니다. 인접 상점 수익에 +24% 보너스를 제공합니다.",
+    "assetPath": "/assets/tiles/road_garden.png",
+    "buildable": false,
+    "walkable": true,
+    "buildCost": 180,
+    "buildXp": 30,
+    "unlockLevel": 35,
+    "roadTier": 4,
+    "roadBonusPercent": 24,
+    "placeholder": {
+      "fillColor": "#cbb89d",
+      "strokeColor": "#7eb06e",
+      "accentColor": "#f4dfd0"
+    }
+  },
+  {
+    "id": "road_royal",
+    "name": "로열 대리석 대로",
+    "description": "5등급 최고급 황금 테두리 대리석 거리입니다. 인접 상점 수익에 +36% 보너스를 제공합니다.",
+    "assetPath": "/assets/tiles/road_royal.png",
+    "buildable": false,
+    "walkable": true,
+    "buildCost": 360,
+    "buildXp": 55,
+    "unlockLevel": 70,
+    "roadTier": 5,
+    "roadBonusPercent": 36,
+    "placeholder": {
+      "fillColor": "#eae4d8",
+      "strokeColor": "#d6aa54",
+      "accentColor": "#fffcf5"
+    }
+  },
+  {
+    "id": "bridge",
+    "name": "나무·돌 아치 다리",
+    "description": "물 위를 건너는 아기자기한 다리입니다. 도로와 자연스럽게 이어지며 시민들이 건너다닙니다.",
+    "assetPath": "/assets/tiles/bridge.png",
+    "buildable": false,
+    "walkable": true,
+    "buildCost": 40,
+    "buildXp": 10,
+    "unlockLevel": 1,
+    "roadTier": 1,
+    "roadBonusPercent": 5,
+    "placeholder": {
+      "fillColor": "#b58559",
+      "strokeColor": "#825937",
+      "accentColor": "#d7ad82"
     }
   }
 ]

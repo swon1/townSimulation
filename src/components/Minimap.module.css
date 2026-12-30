@@ -1,0 +1,118 @@
+/* 우측 하단 인터랙티브 파스텔 카드형 미니맵 스타일 */
+
+.minimapCard {
+  position: fixed;
+  right: 16px;
+  bottom: 56px;
+  z-index: 16;
+  width: 224px;
+  border-radius: var(--radius-md);
+  background: var(--surface-cream);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.headerBtn {
+  width: 100%;
+  border: none;
+  background: rgba(246, 239, 226, 0.8);
+  color: var(--text-primary);
+  padding: 7px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.headerBtn:hover {
+  transform: none;
+  background: var(--surface-soft-sand);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+.sizePill {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-mint-soft);
+  color: var(--accent-mint-hover);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.toggleText {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.canvasWrap {
+  padding: 8px;
+  border-top: 1px solid var(--border-warm);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.canvas {
+  display: block;
+  width: 206px;
+  height: 112px;
+  border-radius: 10px;
+  background: #d7e8f1;
+  border: 1px solid var(--border-warm);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+
+.legendGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+@media (max-width: 1060px) {
+  .minimapCard {
+    bottom: 138px;
+    width: 196px;
+  }
+  .canvas {
+    width: 178px;
+    height: 98px;
+  }
+}

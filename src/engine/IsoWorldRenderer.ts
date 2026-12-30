@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite } from 'pixi.js';
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { getBuildingDefinition, getTileDefinition } from '../data/registry';
 import {
   validateBuildingPlacement,
@@ -12,10 +12,12 @@ import type {
   HoverInfo,
   InteractionMode,
   PlacedObject,
+  RoadTileId,
   SeasonType,
   TileSize,
   TimeOfDayMode,
   TownMapData,
+  ViewportWorldBounds,
   WeatherType,
   WorldPoint,
 } from '../types/world';
@@ -35,18 +37,18 @@ import {
   tileToWorldNorth,
   worldToTile,
 } from './IsometricMath';
+import { TerrainChunkLayer } from './TerrainChunkLayer';
 import { WorldUiLayer } from './WorldUiLayer';
 
 /**
- * 2:1 아이소메트릭 월드 렌더러 (IsoWorldRenderer)
+ * 2:1 아이소메트릭 초대형 월드 렌더러 (IsoWorldRenderer — Phase 4-A 60fps 최적화)
  *
- * 씬 그래프 계층 구조 (Phase 1~2 구조 유지 + Phase 3-A 비주얼 확장):
- * 1. groundLayer         : 16×16 지형 타일 스프라이트 (계절 틴트 적용)
- * 2. terrainDetailLayer  : 도로 4방향 자동 연결 · 수변(물가) 자연 경계 · 겨울 서리 디테일
- * 3. highlightLayer      : 호버 타일 / 선택 건물 / 건설·이동 가능(연두)·불가(빨강) 하이라이트
- * 4. objectLayer         : 건물·나무 스프라이트 + 고스트 (sortableChildren = true, 발끝 Y-소팅, 탄성 스케일)
- * 5. atmosphereWorld     : 구름 그림자, 크리스마스 눈·전구, 건설/업그레이드 파티클, 밤 창문 글로우
- * 6. worldUiLayer        : 코인 말풍선 및 시간차 2줄 플로팅 텍스트 (+G / +XP)
+ * 씬 그래프 계층 구조:
+ * 1. terrainChunkLayer : 100×100 지형을 10×10 청크 지연 베이킹 + 잠긴 외곽 파스텔 안개
+ * 2. highlightLayer    : 호버 타일 / 선택 건물 / 건설·이동 가능(연두)·불가(빨강) 하이라이트
+ * 3. objectLayer       : 건물·나무·SD 시민 + 고스트 (sortableChildren = true, 발끝 Y-소팅 + 뷰포트 컬링)
+ * 4. atmosphereWorld   : 구름 그림자, 크리스마스 눈·전구, 건설/업그레이드 파티클, 밤 글로우
+ * 5. worldUiLayer      : 코인 말풍선 및 시간차 2줄 플로팅 텍스트 (+G / +XP)
  */
 
 interface BounceAnimation {
@@ -55,14 +57,19 @@ interface BounceAnimation {
   duration: number;
 }
 
+interface ObjectCullBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
 export class IsoWorldRenderer {
   readonly rootContainer: Container;
   readonly atmosphereLayer: AtmosphereLayer;
   readonly citizenManager: CitizenManager;
 
-  private readonly groundLayer: Container;
-  private readonly terrainDetailLayer: Container;
-  private readonly terrainDetailGraphics: Graphics;
+  private readonly terrainChunkLayer: TerrainChunkLayer;
   private readonly highlightLayer: Container;
   private readonly selectedGraphics: Graphics;
   private readonly hoverGraphics: Graphics;
@@ -72,12 +79,14 @@ export class IsoWorldRenderer {
 
   private currentMap: TownMapData | null = null;
   private currentGold = 0;
-  private currentSeason: SeasonType = 'winter';
+  private currentTownLevel = 1;
+  private lastViewport: ViewportWorldBounds | null = null;
   private interactionMode: InteractionMode = { type: 'inspect' };
   private selectedObjectId: string | null = null;
 
   private occupancyMap = new Map<string, PlacedObject>();
   private objectSprites = new Map<string, Sprite>();
+  private objectBounds = new Map<string, ObjectCullBounds>();
   private objectBaseScales = new Map<string, number>();
   private bounceAnims = new Map<string, BounceAnimation>();
   private ghostSprite: Sprite | null = null;
@@ -93,13 +102,7 @@ export class IsoWorldRenderer {
     this.rootContainer = new Container();
     this.rootContainer.label = 'IsoWorldRoot';
 
-    this.groundLayer = new Container();
-    this.groundLayer.label = 'GroundLayer';
-
-    this.terrainDetailLayer = new Container();
-    this.terrainDetailLayer.label = 'TerrainDetailLayer';
-    this.terrainDetailGraphics = new Graphics();
-    this.terrainDetailLayer.addChild(this.terrainDetailGraphics);
+    this.terrainChunkLayer = new TerrainChunkLayer(assetManager);
 
     this.highlightLayer = new Container();
     this.highlightLayer.label = 'HighlightLayer';
@@ -122,8 +125,7 @@ export class IsoWorldRenderer {
     this.worldUiLayer = new WorldUiLayer();
 
     this.rootContainer.addChild(
-      this.groundLayer,
-      this.terrainDetailLayer,
+      this.terrainChunkLayer.container,
       this.highlightLayer,
       this.objectLayer,
       this.atmosphereLayer.worldOverlayContainer,
@@ -131,21 +133,47 @@ export class IsoWorldRenderer {
     );
   }
 
-  /** 지형과 오브젝트 전체를 다시 배치합니다. (구조 변경 시에만 호출) */
-  renderMap(map: TownMapData): void {
+  /**
+   * 맵 구조 변경을 반영합니다.
+   * - changedTile이 주어지면 전체 100×100 재베이크 대신 해당 타일 주변 청크만 초고속 부분 갱신합니다.
+   */
+  renderMap(map: TownMapData, changedTile: GridCoord | null = null): void {
+    const isInitialOrResize =
+      !this.currentMap ||
+      this.currentMap.width !== map.width ||
+      this.currentMap.height !== map.height ||
+      this.currentMap.seed !== map.seed;
+
+    const expansionChanged =
+      this.currentMap !== null &&
+      this.currentMap.expansionStage !== map.expansionStage;
+
     this.currentMap = map;
     this.removeGhostSprite();
     this.hoveredObjectId = null;
     this.hoverGraphics.clear();
 
-    this.renderGroundTiles(map);
-    this.renderTerrainConnections(map);
+    if (isInitialOrResize) {
+      this.terrainChunkLayer.setMap(map, true);
+    } else if (changedTile) {
+      this.terrainChunkLayer.invalidateTile(map, changedTile.x, changedTile.y);
+    } else if (expansionChanged) {
+      this.terrainChunkLayer.refreshUnlockedOverlay(map);
+    } else {
+      // 건물 건설/이동/철거 등은 지형 청크를 다시 베이크할 필요 없이 안개 경계만 최신 유지
+      this.terrainChunkLayer.setMap(map, false);
+    }
+
     this.renderObjects(map);
     this.citizenManager.syncMap(map);
     this.applyMoveSourceDimming();
     this.drawSelectedHighlight();
     this.atmosphereLayer.syncMap(map);
     this.worldUiLayer.syncCoinBubbles(map);
+
+    if (this.lastViewport) {
+      this.applyViewportCulling(this.lastViewport);
+    }
   }
 
   /** 1초 수익 틱 등 구조 변경 없는 경제 데이터만 가볍게 반영합니다. */
@@ -155,6 +183,32 @@ export class IsoWorldRenderer {
     this.worldUiLayer.syncCoinBubbles(map);
   }
 
+  /** 카메라 뷰포트가 바뀔 때 지형 청크·건물·시민·말풍선·조명 전체를 컬링합니다. */
+  applyViewportCulling(bounds: ViewportWorldBounds): void {
+    this.lastViewport = bounds;
+
+    this.terrainChunkLayer.updateViewport(bounds);
+    this.citizenManager.applyViewportCulling(bounds);
+    this.worldUiLayer.applyViewportCulling(bounds);
+    this.atmosphereLayer.applyViewportCulling(bounds);
+
+    const pad = 220;
+    const minX = bounds.minX - pad;
+    const maxX = bounds.maxX + pad;
+    const minY = bounds.minY - pad;
+    const maxY = bounds.maxY + pad;
+
+    for (const [id, sprite] of this.objectSprites.entries()) {
+      const box = this.objectBounds.get(id);
+      if (!box) continue;
+      sprite.visible =
+        box.maxX >= minX &&
+        box.minX <= maxX &&
+        box.maxY >= minY &&
+        box.minY <= maxY;
+    }
+  }
+
   /** 시간대 · 계절 · 날씨 · 크리스마스 설정을 반영합니다. */
   setAtmosphereConfig(config: {
     timeMode: TimeOfDayMode;
@@ -162,23 +216,16 @@ export class IsoWorldRenderer {
     weather: WeatherType;
     christmasDecor: boolean;
   }): void {
-    const seasonChanged = this.currentSeason !== config.season;
-    this.currentSeason = config.season;
     this.atmosphereLayer.setConfig(config);
     this.citizenManager.setAtmosphere(config.season, config.weather);
-
-    // 계절 변경 시 지형 색감 틴트 및 겨울 서리 디테일 즉시 갱신
-    this.groundLayer.tint = this.atmosphereLayer.getSeasonGroundTint();
-    if (seasonChanged && this.currentMap) {
-      this.renderTerrainConnections(this.currentMap);
-    }
+    this.terrainChunkLayer.setSeason(config.season);
   }
 
-  /** 현재 조작 모드와 선택 건물, 보유 골드 상태를 반영합니다. */
   setInteractionState(
     mode: InteractionMode,
     selectedObjectId: string | null,
     gold: number,
+    townLevel: number = 1,
   ): void {
     const modeChanged =
       this.interactionMode.type !== mode.type ||
@@ -187,6 +234,7 @@ export class IsoWorldRenderer {
     this.interactionMode = mode;
     this.selectedObjectId = selectedObjectId;
     this.currentGold = gold;
+    this.currentTownLevel = townLevel;
 
     if (modeChanged) {
       this.removeGhostSprite();
@@ -197,12 +245,28 @@ export class IsoWorldRenderer {
     this.drawSelectedHighlight();
   }
 
-  /** 플로팅 텍스트 연출을 월드 UI 레이어에 추가합니다. */
+  /** 지연 로드된 실제 건물 PNG 스프라이트가 준비되면 배치된 스프라이트에 즉시 핫스왑합니다. */
+  hotSwapBuildingTexture(buildingId: string, texture: Texture): void {
+    if (!this.currentMap || texture.width <= 0) return;
+    const def = getBuildingDefinition(buildingId);
+    if (!def) return;
+
+    for (const obj of this.currentMap.objects) {
+      if (obj.definitionId !== buildingId) continue;
+      const sprite = this.objectSprites.get(obj.instanceId);
+      if (!sprite) continue;
+      const metrics = getFootprintMetrics(obj.x, obj.y, def.size);
+      sprite.texture = texture;
+      const baseScale = metrics.footprintWidth / texture.width;
+      sprite.scale.set(baseScale);
+      this.objectBaseScales.set(obj.instanceId, baseScale);
+    }
+  }
+
   spawnFloatingText(event: FloatingTextEvent): void {
     this.worldUiLayer.spawnFloatingText(event);
   }
 
-  /** 건설·업그레이드·철거 시 탄성 스쿼시&스트레치 애니메이션과 파티클을 재생합니다. */
   triggerBuildingFx(event: BuildingFxEvent): void {
     this.atmosphereLayer.spawnBuildingBurst(event);
 
@@ -221,7 +285,6 @@ export class IsoWorldRenderer {
     }
   }
 
-  /** 매 프레임 애니메이션(탄성 스케일, 말풍선, 플로팅 텍스트, 날씨·조명)을 갱신합니다. */
   tick(deltaSeconds: number): void {
     const dt = Math.min(deltaSeconds, 0.1);
     this.updateBounceAnimations(dt);
@@ -230,17 +293,14 @@ export class IsoWorldRenderer {
     this.atmosphereLayer.tick(dt);
   }
 
-  /** 월드 좌표에서 산책 중인 SD 시민 클릭 여부를 검사합니다. */
-  hitTestCitizen(worldPoint: WorldPoint): string | null {
-    return this.citizenManager.hitTestCitizen(worldPoint);
-  }
-
-  /** 월드 좌표에서 코인 말풍선 클릭 여부를 검사합니다. */
   hitTestCoinBubble(worldPoint: WorldPoint): string | null {
     return this.worldUiLayer.hitTestBubble(worldPoint);
   }
 
-  /** 월드 좌표에 위치한 배치 오브젝트를 찾습니다. */
+  hitTestCitizen(worldPoint: WorldPoint): string | null {
+    return this.citizenManager.hitTestCitizen(worldPoint);
+  }
+
   pickObjectAtWorldPoint(worldPoint: WorldPoint): PlacedObject | null {
     if (!this.currentMap) return null;
 
@@ -264,7 +324,7 @@ export class IsoWorldRenderer {
 
     for (const obj of this.currentMap.objects) {
       const sprite = this.objectSprites.get(obj.instanceId);
-      if (!sprite) continue;
+      if (!sprite || !sprite.visible) continue;
       const halfW = (sprite.width * 0.78) / 2;
       const top = sprite.y - sprite.height * 0.94;
       const bottom = sprite.y;
@@ -283,7 +343,6 @@ export class IsoWorldRenderer {
     return picked;
   }
 
-  /** 월드 포인터 좌표를 받아 호버 하이라이트 및 건설·이동 고스트를 갱신합니다. */
   updateHoverAtWorldPoint(worldPoint: WorldPoint | null): HoverInfo | null {
     if (!this.currentMap || !worldPoint) {
       this.clearHover();
@@ -318,6 +377,7 @@ export class IsoWorldRenderer {
 
     let placementValid: boolean | undefined;
     let placementReason: string | null | undefined;
+    let isAutoBridge = false;
 
     if (this.interactionMode.type === 'build') {
       const buildDef = getBuildingDefinition(this.interactionMode.definitionId);
@@ -329,6 +389,9 @@ export class IsoWorldRenderer {
           buildDef.size,
           this.currentGold,
           buildDef.buildCost,
+          undefined,
+          this.currentTownLevel,
+          buildDef.unlockLevel,
         );
         placementValid = check.valid;
         placementReason = check.reason;
@@ -337,20 +400,24 @@ export class IsoWorldRenderer {
         this.updateHoveredObjectEmphasis(null);
       }
     } else if (this.interactionMode.type === 'build_road') {
+      const roadTileId = this.interactionMode.roadTileId;
       const check = validateRoadPlacement(
         this.currentMap,
         tileCoord.x,
         tileCoord.y,
         this.currentGold,
+        roadTileId,
+        this.currentTownLevel,
       );
       placementValid = check.valid;
       placementReason = check.reason;
+      isAutoBridge = Boolean(check.isBridge);
       this.drawPlacementHighlight(
         tileCoord,
         { width: 1, height: 1 },
         check.valid,
       );
-      this.updateRoadGhost(tileCoord, check.valid);
+      this.updateRoadGhost(tileCoord, check.valid, isAutoBridge, roadTileId);
       this.updateHoveredObjectEmphasis(null);
     } else if (this.interactionMode.type === 'move') {
       const movingObj = this.currentMap.objects.find(
@@ -398,204 +465,26 @@ export class IsoWorldRenderer {
       objectAssetIsPlaceholder: objAsset ? objAsset.isPlaceholder : null,
       placementValid,
       placementReason,
+      isAutoBridge,
     };
   }
 
-  /** 호버 하이라이트, 고스트, 강조 효과를 초기화합니다. */
   clearHover(): void {
     this.hoverGraphics.clear();
     this.removeGhostSprite();
     this.updateHoveredObjectEmphasis(null);
   }
 
-  /** 지형 타일 레이어를 페인터 순서(북→남)로 배치합니다. */
-  private renderGroundTiles(map: TownMapData): void {
-    this.groundLayer.removeChildren();
-    this.groundLayer.tint = this.atmosphereLayer.getSeasonGroundTint();
-
-    for (let gy = 0; gy < map.height; gy += 1) {
-      for (let gx = 0; gx < map.width; gx += 1) {
-        const tileId = map.tiles[gy][gx];
-        const assetEntry = this.assetManager.getTileEntry(tileId);
-        const sprite = new Sprite(assetEntry.texture);
-
-        const north = tileToWorldNorth(gx, gy);
-        sprite.anchor.set(0.5, 0);
-        sprite.x = north.x;
-        sprite.y = north.y;
-
-        if (assetEntry.texture.width > 0) {
-          const scale = TILE_WIDTH / assetEntry.texture.width;
-          sprite.scale.set(scale);
-        }
-
-        this.groundLayer.addChild(sprite);
-      }
-    }
-  }
-
-  /**
-   * 4방향 인접 타일을 감지해 도로 자동 연결(직선·코너·T자·교차로),
-   * 수변(물가) 자연 경계, 겨울 설원 서리 포인트를 렌더링합니다.
-   */
-  private renderTerrainConnections(map: TownMapData): void {
-    const g = this.terrainDetailGraphics;
-    g.clear();
-
-    const isSame = (x: number, y: number, id: string): boolean =>
-      x >= 0 && y >= 0 && x < map.width && y < map.height && map.tiles[y][x] === id;
-
-    for (let gy = 0; gy < map.height; gy += 1) {
-      for (let gx = 0; gx < map.width; gx += 1) {
-        const tileId = map.tiles[gy][gx];
-        const north = tileToWorldNorth(gx, gy);
-        const cx = north.x;
-        const cy = north.y + HALF_TILE_HEIGHT;
-
-        const vN = north;
-        const vE = { x: north.x + HALF_TILE_WIDTH, y: north.y + HALF_TILE_HEIGHT };
-        const vS = { x: north.x, y: north.y + HALF_TILE_HEIGHT * 2 };
-        const vW = { x: north.x - HALF_TILE_WIDTH, y: north.y + HALF_TILE_HEIGHT };
-
-        // 1) 도로 4방향 자동 연결
-        if (tileId === 'road') {
-          const hasUp = isSame(gx, gy - 1, 'road'); // NE 변 (vN-vE)
-          const hasRight = isSame(gx + 1, gy, 'road'); // SE 변 (vE-vS)
-          const hasDown = isSame(gx, gy + 1, 'road'); // SW 변 (vS-vW)
-          const hasLeft = isSame(gx - 1, gy, 'road'); // NW 변 (vW-vN)
-
-          const midNE = { x: (vN.x + vE.x) / 2, y: (vN.y + vE.y) / 2 };
-          const midSE = { x: (vE.x + vS.x) / 2, y: (vE.y + vS.y) / 2 };
-          const midSW = { x: (vS.x + vW.x) / 2, y: (vS.y + vW.y) / 2 };
-          const midNW = { x: (vW.x + vN.x) / 2, y: (vW.y + vN.y) / 2 };
-
-          const arms: WorldPoint[] = [];
-          if (hasUp) arms.push(midNE);
-          if (hasRight) arms.push(midSE);
-          if (hasDown) arms.push(midSW);
-          if (hasLeft) arms.push(midNW);
-
-          // 도로 외곽 연석 띠 + 포장 노면 띠
-          for (const arm of arms) {
-            g.moveTo(cx, cy);
-            g.lineTo(arm.x, arm.y);
-            g.stroke({
-              color: 0xb7a487,
-              width: 24,
-              cap: 'round',
-              alpha: 0.72,
-            });
-
-            g.moveTo(cx, cy);
-            g.lineTo(arm.x, arm.y);
-            g.stroke({
-              color: 0xe3d6bf,
-              width: 18,
-              cap: 'round',
-              alpha: 0.92,
-            });
-          }
-
-          // 중앙 광장/교차점 부드러운 허브
-          g.ellipse(cx, cy, 14, 7.5);
-          g.fill({ color: 0xe3d6bf, alpha: 0.95 });
-
-          // 연결 방향별 중앙 가이드 점선
-          for (const arm of arms) {
-            const p1x = cx + (arm.x - cx) * 0.28;
-            const p1y = cy + (arm.y - cy) * 0.28;
-            const p2x = cx + (arm.x - cx) * 0.78;
-            const p2y = cy + (arm.y - cy) * 0.78;
-            g.moveTo(p1x, p1y);
-            g.lineTo(p2x, p2y);
-            g.stroke({
-              color: 0xfffaf0,
-              width: 2.2,
-              cap: 'round',
-              alpha: 0.65,
-            });
-          }
-        }
-
-        // 2) 수변(물가) 자연 연결 및 연못 가장자리 처리
-        if (tileId === 'water') {
-          const edges: Array<{
-            connected: boolean;
-            a: WorldPoint;
-            b: WorldPoint;
-          }> = [
-            { connected: isSame(gx, gy - 1, 'water'), a: vN, b: vE },
-            { connected: isSame(gx + 1, gy, 'water'), a: vE, b: vS },
-            { connected: isSame(gx, gy + 1, 'water'), a: vS, b: vW },
-            { connected: isSame(gx - 1, gy, 'water'), a: vW, b: vN },
-          ];
-
-          for (const edge of edges) {
-            if (edge.connected) {
-              // 인접한 물 타일 경계를 부드럽게 이어 하나의 연못으로 표현
-              g.moveTo(edge.a.x, edge.a.y);
-              g.lineTo(edge.b.x, edge.b.y);
-              g.stroke({
-                color: 0x6ec3e2,
-                width: 4.5,
-                cap: 'round',
-                alpha: 0.85,
-              });
-            } else {
-              // 육지와 닿는 변에 부드러운 모래·물거품 수변 경계 표시
-              g.moveTo(edge.a.x, edge.a.y);
-              g.lineTo(edge.b.x, edge.b.y);
-              g.stroke({
-                color: this.currentSeason === 'winter' ? 0xeaf6ff : 0xded5b8,
-                width: 5.5,
-                cap: 'round',
-                alpha: 0.85,
-              });
-              g.moveTo(
-                edge.a.x + (cx - edge.a.x) * 0.12,
-                edge.a.y + (cy - edge.a.y) * 0.12,
-              );
-              g.lineTo(
-                edge.b.x + (cx - edge.b.x) * 0.12,
-                edge.b.y + (cy - edge.b.y) * 0.12,
-              );
-              g.stroke({
-                color: 0xffffff,
-                width: 1.8,
-                cap: 'round',
-                alpha: 0.55,
-              });
-            }
-          }
-        }
-
-        // 3) 겨울 계절일 때 잔디 위에 포근한 눈 서리 포인트 추가
-        if (tileId === 'grass' && this.currentSeason === 'winter') {
-          g.poly([vN.x, vN.y, vE.x, vE.y, vS.x, vS.y, vW.x, vW.y]);
-          g.fill({ color: 0xffffff, alpha: 0.24 });
-
-          if ((gx * 7 + gy * 13) % 3 === 0) {
-            g.ellipse(cx - 12, cy + 4, 9, 4.2);
-            g.fill({ color: 0xffffff, alpha: 0.36 });
-          }
-        }
-      }
-    }
-  }
-
-  /** 건물 및 자연물 스프라이트를 발끝(anchor bottom) 기준 좌표와 Y-소팅으로 배치합니다. */
   private renderObjects(map: TownMapData): void {
     this.objectLayer.removeChildren();
     this.occupancyMap.clear();
     this.objectSprites.clear();
+    this.objectBounds.clear();
     this.objectBaseScales.clear();
 
     for (const obj of map.objects) {
       const def = getBuildingDefinition(obj.definitionId);
-      if (!def) {
-        console.warn(`[렌더러] 알 수 없는 건물 정의 ID를 건너뜁니다: ${obj.definitionId}`);
-        continue;
-      }
+      if (!def) continue;
 
       for (let dy = 0; dy < def.size.height; dy += 1) {
         for (let dx = 0; dx < def.size.width; dx += 1) {
@@ -619,6 +508,15 @@ export class IsoWorldRenderer {
 
       sprite.zIndex = metrics.sortDepth;
 
+      const halfW = metrics.footprintWidth / 2 + 24;
+      const estH = Math.max(160, assetEntry.texture.height * baseScale + 24);
+      this.objectBounds.set(obj.instanceId, {
+        minX: sprite.x - halfW,
+        maxX: sprite.x + halfW,
+        minY: sprite.y - estH,
+        maxY: sprite.y + 16,
+      });
+
       this.objectSprites.set(obj.instanceId, sprite);
       this.objectBaseScales.set(obj.instanceId, baseScale);
       this.objectLayer.addChild(sprite);
@@ -627,7 +525,6 @@ export class IsoWorldRenderer {
     this.objectLayer.sortChildren();
   }
 
-  /** 건설·업그레이드 완료 시 발끝 고정 스쿼시&스트레치 스프링 애니메이션 갱신 */
   private updateBounceAnimations(dt: number): void {
     for (const [instanceId, anim] of this.bounceAnims.entries()) {
       const sprite = this.objectSprites.get(instanceId);
@@ -645,7 +542,6 @@ export class IsoWorldRenderer {
         continue;
       }
 
-      // 0초: 납작 눌림(1.24, 0.72) → 0.3초: 쭉 늘어남(0.90, 1.15) → 부드럽게 1.0 안착
       const damping = Math.exp(-t * 5.2);
       const wave = -Math.cos(t * Math.PI * 2.5) * 0.28 * damping;
       const sy = Math.max(0.65, 1 + wave);
@@ -747,8 +643,13 @@ export class IsoWorldRenderer {
     this.objectLayer.sortChildren();
   }
 
-  private updateRoadGhost(tile: GridCoord, isValid: boolean): void {
-    const entry = this.assetManager.getTileEntry('road');
+  private updateRoadGhost(
+    tile: GridCoord,
+    isValid: boolean,
+    isBridge: boolean,
+    roadTileId: RoadTileId = 'road',
+  ): void {
+    const entry = this.assetManager.getTileEntry(isBridge ? 'bridge' : roadTileId);
     const north = tileToWorldNorth(tile.x, tile.y);
 
     if (!this.ghostSprite || this.ghostSprite.texture !== entry.texture) {
@@ -766,8 +667,12 @@ export class IsoWorldRenderer {
       this.ghostSprite.scale.set(TILE_WIDTH / entry.texture.width);
     }
 
-    this.ghostSprite.alpha = isValid ? 0.78 : 0.52;
-    this.ghostSprite.tint = isValid ? 0xd8ffdc : 0xffb3b3;
+    this.ghostSprite.alpha = isValid ? 0.8 : 0.52;
+    this.ghostSprite.tint = isValid
+      ? isBridge
+        ? 0xfff0c8
+        : 0xd8ffdc
+      : 0xffb3b3;
     this.ghostSprite.zIndex = 1;
     this.objectLayer.sortChildren();
   }
@@ -870,7 +775,7 @@ export class IsoWorldRenderer {
   destroy(): void {
     this.removeGhostSprite();
     this.citizenManager.destroy();
-    this.terrainDetailGraphics.destroy();
+    this.terrainChunkLayer.destroy();
     this.selectedGraphics.destroy();
     this.hoverGraphics.destroy();
     this.atmosphereLayer.destroy();
@@ -878,6 +783,7 @@ export class IsoWorldRenderer {
     this.rootContainer.destroy({ children: true });
     this.occupancyMap.clear();
     this.objectSprites.clear();
+    this.objectBounds.clear();
     this.objectBaseScales.clear();
     this.bounceAnims.clear();
   }

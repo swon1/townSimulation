@@ -2,11 +2,11 @@ import { create } from 'zustand';
 import {
   AUTONOMOUS_EVENT_META,
   buildCitizenDialogue,
-  CITIZEN_JOBS,
   CITIZEN_SPRITE_COUNT,
   generateUniqueKoreanName,
   getTargetVisibleCitizenCount,
   PASTEL_UMBRELLA_COLORS,
+  pickCitizenJob,
   pickRandomMood,
   WINTER_SCARF_COLORS,
 } from '../game/citizenNames';
@@ -18,6 +18,8 @@ import type {
   WorldPoint,
 } from '../types/world';
 import { useAtmosphereStore } from './useAtmosphereStore';
+import { useEncyclopediaStore } from './useEncyclopediaStore';
+import { useMissionStore } from './useMissionStore';
 import { useTownStore } from './useTownStore';
 
 /**
@@ -66,15 +68,21 @@ function loadSavedCitizens(): CitizenData[] {
       if (typeof c.id !== 'string' || typeof c.name !== 'string') continue;
       if (seen.has(c.name)) continue;
       seen.add(c.name);
+      const fallbackJob = pickCitizenJob(valid.length);
       valid.push({
         id: c.id,
         name: c.name,
-        job: typeof c.job === 'string' ? c.job : CITIZEN_JOBS[0],
+        jobId: typeof c.jobId === 'string' ? c.jobId : fallbackJob.id,
+        job: typeof c.job === 'string' ? c.job : fallbackJob.name,
+        jobTheme: typeof c.jobTheme === 'string' ? c.jobTheme : fallbackJob.theme,
+        jobIcon: typeof c.jobIcon === 'string' ? c.jobIcon : fallbackJob.icon,
         spriteVariant:
           typeof c.spriteVariant === 'number'
             ? ((Math.floor(c.spriteVariant) % CITIZEN_SPRITE_COUNT) + CITIZEN_SPRITE_COUNT) %
               CITIZEN_SPRITE_COUNT
             : valid.length % CITIZEN_SPRITE_COUNT,
+        outfitTint:
+          typeof c.outfitTint === 'number' ? c.outfitTint : fallbackJob.outfitTint,
         umbrellaColor:
           typeof c.umbrellaColor === 'number'
             ? c.umbrellaColor
@@ -112,12 +120,16 @@ function createNewCitizen(
   index: number,
 ): CitizenData {
   const name = generateUniqueKoreanName(usedNames);
-  const job = CITIZEN_JOBS[index % CITIZEN_JOBS.length];
+  const jobDef = pickCitizenJob(index);
   return {
     id: nextCitizenId(),
     name,
-    job,
+    jobId: jobDef.id,
+    job: jobDef.name,
+    jobTheme: jobDef.theme,
+    jobIcon: jobDef.icon,
     spriteVariant: index % CITIZEN_SPRITE_COUNT,
+    outfitTint: jobDef.outfitTint,
     umbrellaColor:
       PASTEL_UMBRELLA_COLORS[index % PASTEL_UMBRELLA_COLORS.length],
     scarfColor: WINTER_SCARF_COLORS[index % WINTER_SCARF_COLORS.length],
@@ -186,6 +198,9 @@ export const useCitizenStore = create<CitizenStoreState>((set, get) => ({
       current.length === targetCount &&
       current.filter((c) => c.isWalking).length === visibleLimit
     ) {
+      useEncyclopediaStore
+        .getState()
+        .discoverCitizenJobs(current.map((c) => c.jobId));
       return;
     }
 
@@ -215,6 +230,9 @@ export const useCitizenStore = create<CitizenStoreState>((set, get) => ({
       nextList.some((c) => c.id === get().selectedCitizenId);
 
     saveCitizens(nextList);
+    useEncyclopediaStore
+      .getState()
+      .discoverCitizenJobs(nextList.map((c) => c.jobId));
 
     const nextNews = [...get().newsFeed];
     if (hadPrevious && newlyMovedIn.length > 0) {
@@ -327,6 +345,7 @@ export const useCitizenStore = create<CitizenStoreState>((set, get) => ({
       citizens: updated,
       selectedDialogue: line,
     });
+    useMissionStore.getState().recordMetric('talk_citizen', 1);
     get().pushNews(
       '💬',
       `시장님이 ${citizen.name}님(${citizen.job})과 반갑게 이야기를 나누었어요.`,
@@ -377,6 +396,7 @@ export const useCitizenStore = create<CitizenStoreState>((set, get) => ({
       citizens: updated,
       selectedDialogue: reply,
     });
+    useMissionStore.getState().recordMetric('gift_citizen', 1);
     get().pushNews(
       '🥐',
       `${citizen.name}님이 간식 선물을 받고 환하게 웃었어요!`,

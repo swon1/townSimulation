@@ -66,7 +66,10 @@ export function CitizenDetailCard() {
           <div className={styles.nameBlock}>
             <div className={styles.nameRow}>
               <h2 className={styles.name}>{citizen.name}</h2>
-              <span className={styles.jobPill}>{citizen.job}</span>
+              <span className={styles.jobPill}>
+                {citizen.jobIcon ? `${citizen.jobIcon} ` : ''}
+                {citizen.job}
+              </span>
             </div>
             <div className={styles.moodLine}>
               <span>

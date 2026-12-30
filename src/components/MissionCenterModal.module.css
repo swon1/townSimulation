@@ -1,0 +1,363 @@
+/* 4개 탭 대형 미션 센터 모달 스타일 */
+
+.missionModal {
+  width: min(820px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.tabRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.tabBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.tabBtn:hover {
+  background: var(--surface-soft-sand);
+  color: var(--text-primary);
+}
+
+.tabBtnActive {
+  background: var(--accent-mint);
+  border-color: var(--accent-mint-hover);
+  color: #fffdf8;
+  box-shadow: 0 3px 10px rgba(76, 163, 121, 0.25);
+}
+
+.tabBtnActive:hover {
+  background: var(--accent-mint-hover);
+  color: #fffdf8;
+}
+
+.tabCount {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.tabBadge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: #e14b4b;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.chestPanel {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: #fff9ec;
+  border: 1.5px solid rgba(229, 169, 59, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chestHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chestTitle {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: #7c4f12;
+}
+
+.resetHint {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.chestGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.chestCard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 11px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-primary);
+}
+
+.chestCard:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.chestReady {
+  border-color: #d99522;
+  background: linear-gradient(135deg, #fff6d6 0%, #fde7a2 100%);
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(229, 169, 59, 0.25);
+}
+
+.chestClaimed {
+  background: #eff8f2;
+  border-color: rgba(76, 163, 121, 0.4);
+}
+
+.chestLabel {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.chestSub {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.branchRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.branchPill {
+  border: 1px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 4px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.branchPillActive {
+  background: var(--accent-mint-soft);
+  border-color: var(--accent-mint);
+  color: var(--accent-mint-hover);
+}
+
+.missionList {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.missionCard {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1.5px solid var(--border-warm);
+}
+
+.missionCardReady {
+  border-color: #e5a93b;
+  background: #fffbf0;
+}
+
+.missionCardClaimed {
+  opacity: 0.65;
+  background: #f5f4ef;
+}
+
+.iconBox {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--surface-soft-sand);
+  border: 1px solid var(--border-warm);
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+}
+
+.missionBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.missionTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.missionTitle {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.tierPill {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: #e6f6ee;
+  color: var(--accent-mint-hover);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.branchTag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.missionDesc {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.barRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.barTrack {
+  flex: 1;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #64ba8c 0%, #4ca379 100%);
+  transition: width 0.25s ease;
+}
+
+.barFillReady {
+  background: linear-gradient(90deg, #f8cf65 0%, #e5a93b 100%);
+}
+
+.barText {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.missionRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rewardColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.rewardGold {
+  color: #9e6210;
+}
+
+.rewardXp {
+  color: #16728e;
+}
+
+.btnColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 82px;
+}
+
+.pinBtn {
+  border: 1px solid var(--border-warm);
+  background: var(--surface-cream);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pinBtnActive {
+  background: #eaf6f0;
+  border-color: var(--accent-mint);
+  color: var(--accent-mint-hover);
+}
+
+.claimBtn {
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.claimBtnReady {
+  border-color: #cf9024;
+  background: linear-gradient(135deg, #f8cf65 0%, #e5a93b 100%);
+  color: #4f2f08;
+  box-shadow: 0 3px 8px rgba(229, 169, 59, 0.25);
+}
+
+.claimBtnReady:hover {
+  background: linear-gradient(135deg, #f3c44f 0%, #d89828 100%);
+}
+
+@media (max-width: 680px) {
+  .missionCard {
+    grid-template-columns: 36px 1fr;
+  }
+  .missionRight {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .btnColumn {
+    flex-direction: row;
+  }
+}

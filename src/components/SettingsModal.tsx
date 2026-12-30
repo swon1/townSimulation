@@ -96,8 +96,8 @@ export function SettingsModal() {
         <div className={styles.section}>
           <h3 className={styles.sectionTitle}>세이브 JSON 내보내기</h3>
           <p className={styles.description}>
-            현재 마을 상태(`saveVersion: 1`, `savedAt` 포함)를 JSON으로 복사해
-            안전하게 백업할 수 있습니다.
+            현재 100×100 마을 상태(`saveVersion: 2`, `savedAt` 포함)를 JSON으로
+            복사해 백업할 수 있습니다. (기존 v1 백업도 자동 호환)
           </p>
           <textarea
             className={styles.textarea}

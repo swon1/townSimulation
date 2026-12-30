@@ -147,7 +147,10 @@ export function CitizenRosterModal() {
                         {citizen.isWalking ? '산책 중' : '휴식 중'}
                       </span>
                     </div>
-                    <span className={styles.jobLine}>{citizen.job}</span>
+                    <span className={styles.jobLine}>
+                      {citizen.jobIcon ? `${citizen.jobIcon} ` : ''}
+                      {citizen.job}
+                    </span>
                     <span className={styles.activityLine}>
                       {citizen.recentActivity}
                     </span>

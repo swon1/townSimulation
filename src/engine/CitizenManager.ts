@@ -1,15 +1,17 @@
 import { Container, Graphics, Sprite, Text, TextStyle } from 'pixi.js';
-import { getBuildingDefinition } from '../data/registry';
+import { getBuildingDefinition, isRoadOrBridgeTile } from '../data/registry';
 import {
   ALL_AUTONOMOUS_EVENT_KINDS,
   AUTONOMOUS_EVENT_META,
 } from '../game/citizenNames';
+import { getUnlockedBounds } from '../game/worldGen';
 import type {
   CitizenData,
   CitizenEventKind,
   GridCoord,
   SeasonType,
   TownMapData,
+  ViewportWorldBounds,
   WeatherType,
   WorldPoint,
 } from '../types/world';
@@ -91,6 +93,7 @@ export class CitizenManager {
   private grassWalkTiles: GridCoord[] = [];
 
   private selectedCitizenId: string | null = null;
+  private lastViewport: ViewportWorldBounds | null = null;
   private isRaining = false;
   private isWinter = true;
   private animTime = 0;
@@ -127,14 +130,15 @@ export class CitizenManager {
       }
     }
 
-    for (let y = 0; y < map.height; y += 1) {
-      for (let x = 0; x < map.width; x += 1) {
+    const unlocked = getUnlockedBounds(map.width, map.height, map.expansionStage);
+    for (let y = unlocked.minY; y <= unlocked.maxY; y += 1) {
+      for (let x = unlocked.minX; x <= unlocked.maxX; x += 1) {
         const tileId = map.tiles[y][x];
         const key = `${x},${y}`;
         if (this.occupiedCells.has(key)) continue;
-        if (tileId === 'road') {
+        if (isRoadOrBridgeTile(tileId)) {
           this.roadTiles.push({ x, y });
-        } else if (tileId === 'grass') {
+        } else if (tileId === 'grass' || tileId === 'hill') {
           this.grassWalkTiles.push({ x, y });
         }
       }
@@ -179,6 +183,7 @@ export class CitizenManager {
       const existing = this.actors.get(citizen.id);
       if (existing) {
         existing.data = citizen;
+        existing.sprite.tint = citizen.outfitTint ?? 0xffffff;
         if (!existing.root.parent) {
           this.objectLayer.addChild(existing.root);
         }
@@ -206,6 +211,24 @@ export class CitizenManager {
     this.selectedCitizenId = citizenId;
     for (const actor of this.actors.values()) {
       actor.selectRing.visible = actor.id === citizenId;
+    }
+  }
+
+  /** 뷰포트 밖 시민 스프라이트를 숨겨 60fps 성능을 유지합니다. */
+  applyViewportCulling(bounds: ViewportWorldBounds): void {
+    this.lastViewport = bounds;
+    const pad = 140;
+    const minX = bounds.minX - pad;
+    const maxX = bounds.maxX + pad;
+    const minY = bounds.minY - pad;
+    const maxY = bounds.maxY + pad;
+
+    for (const actor of this.actors.values()) {
+      actor.root.visible =
+        actor.x >= minX &&
+        actor.x <= maxX &&
+        actor.y >= minY &&
+        actor.y <= maxY;
     }
   }
 
@@ -267,6 +290,15 @@ export class CitizenManager {
       actor.root.x = actor.x;
       actor.root.y = actor.y;
       actor.root.zIndex = actor.y + 0.2;
+
+      if (this.lastViewport) {
+        const pad = 140;
+        actor.root.visible =
+          actor.x >= this.lastViewport.minX - pad &&
+          actor.x <= this.lastViewport.maxX + pad &&
+          actor.y >= this.lastViewport.minY - pad &&
+          actor.y <= this.lastViewport.maxY + pad;
+      }
 
       // 말풍선 미세 부유
       if (actor.bubbleContainer.visible) {
@@ -429,7 +461,8 @@ export class CitizenManager {
       const ny = actor.tileY + dy;
       if (!this.isWalkableTile(nx, ny)) continue;
 
-      const isRoad = this.currentMap?.tiles[ny][nx] === 'road';
+      const tileId = this.currentMap?.tiles[ny][nx];
+      const isRoad = tileId ? isRoadOrBridgeTile(tileId) : false;
       const isBacktrack = nx === actor.prevTileX && ny === actor.prevTileY;
 
       let weight = isRoad ? 12 : 1.2;
@@ -466,7 +499,12 @@ export class CitizenManager {
 
   private isWalkableTile(x: number, y: number): boolean {
     if (!this.currentMap) return false;
-    if (x < 0 || y < 0 || x >= this.currentMap.width || y >= this.currentMap.height) {
+    const u = getUnlockedBounds(
+      this.currentMap.width,
+      this.currentMap.height,
+      this.currentMap.expansionStage,
+    );
+    if (x < u.minX || y < u.minY || x > u.maxX || y > u.maxY) {
       return false;
     }
     const tileId = this.currentMap.tiles[y][x];
@@ -499,7 +537,17 @@ export class CitizenManager {
         Math.floor(Math.random() * this.grassWalkTiles.length)
       ];
     }
-    return { x: 7, y: 7 };
+    const u = this.currentMap
+      ? getUnlockedBounds(
+          this.currentMap.width,
+          this.currentMap.height,
+          this.currentMap.expansionStage,
+        )
+      : { minX: 42, maxX: 57, minY: 42, maxY: 57, size: 16 };
+    return {
+      x: Math.floor((u.minX + u.maxX) / 2),
+      y: Math.floor((u.minY + u.maxY) / 2),
+    };
   }
 
   private createActor(citizen: CitizenData): CitizenActor {
@@ -529,6 +577,7 @@ export class CitizenManager {
         ? CITIZEN_LOGICAL_HEIGHT / asset.texture.height
         : 0.4;
     sprite.scale.set(baseScale);
+    sprite.tint = citizen.outfitTint ?? 0xffffff;
 
     // 4) 겨울 목도리 파츠
     const scarfGraphics = this.createScarfGraphic(citizen.scarfColor);

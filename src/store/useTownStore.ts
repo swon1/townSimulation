@@ -8,12 +8,16 @@ import {
   getCollectableGold,
   getCollectionXp,
   getDemolishRefundGold,
+  getGlobalIncomeMultiplier,
   getTownWorkforceSummary,
   MAX_OFFLINE_SECONDS,
   MIN_OFFLINE_MODAL_SECONDS,
   validateBuildingPlacement,
   validateRoadPlacement,
 } from '../game/economy';
+import { getNextExpansionStage } from '../game/worldGen';
+import { useEncyclopediaStore } from './useEncyclopediaStore';
+import { useMissionStore } from './useMissionStore';
 import {
   playBuildSound,
   playClickSound,
@@ -31,14 +35,18 @@ import {
 import { DEFAULT_LOCAL_TOWN_ID, type TownSaveData } from '../types/save';
 import type {
   BuildingFxEvent,
+  CameraFocusTarget,
   CameraSnapshot,
   CollectFeedbackBanner,
   FloatingTextEvent,
+  GridCoord,
   HoverInfo,
   InteractionMode,
   OfflineSettlementSummary,
   PlacedObject,
+  RoadTileId,
   TownMapData,
+  ViewportWorldBounds,
 } from '../types/world';
 
 /** 에셋 로딩 집계 현황 (실제 스프라이트 vs 임시 플레이스홀더) */
@@ -90,6 +98,14 @@ interface TownStoreState {
   offlineSummary: OfflineSettlementSummary | null;
   /** 설정 모달 열림 여부 */
   isSettingsOpen: boolean;
+  /** 땅 확장 모달 열림 여부 */
+  isExpansionModalOpen: boolean;
+  /** 현재 카메라가 비추는 월드 영역 (미니맵 뷰포트 표시용) */
+  viewportWorldBounds: ViewportWorldBounds | null;
+  /** 미니맵 클릭/드래그로 카메라 이동을 요청할 때 갱신되는 타겟 */
+  cameraFocusTarget: CameraFocusTarget | null;
+  /** 최근 단일 타일(도로·다리)이 변경된 좌표 (청크 부분 재베이크 최적화용) */
+  lastChangedTile: GridCoord | null;
   /** PixiJS 월드로 전달할 플로팅 텍스트 연출 큐 */
   floatingTextQueue: FloatingTextEvent[];
   /** PixiJS 월드로 전달할 건설/업그레이드/철거 탄성·파티클 연출 큐 */
@@ -105,16 +121,18 @@ interface TownStoreState {
 
   // 인터랙션 모드 & UI 제어
   enterBuildMode: (definitionId: string) => void;
-  enterBuildRoadMode: () => void;
+  enterBuildRoadMode: (roadTileId?: RoadTileId) => void;
   enterMoveMode: (instanceId: string) => void;
   cancelInteractionMode: () => void;
   selectObject: (instanceId: string | null) => void;
   dismissOfflineSummary: () => void;
   setSettingsOpen: (open: boolean) => void;
+  setExpansionModalOpen: (open: boolean) => void;
 
   // 핵심 게임 액션
   placeBuildingAt: (definitionId: string, x: number, y: number) => boolean;
-  placeRoadAt: (x: number, y: number) => boolean;
+  placeRoadAt: (x: number, y: number, roadTileId?: RoadTileId) => boolean;
+  expandLand: () => boolean;
   moveObjectTo: (instanceId: string, x: number, y: number) => boolean;
   demolishObject: (instanceId: string) => boolean;
   upgradeObject: (instanceId: string) => boolean;
@@ -129,10 +147,14 @@ interface TownStoreState {
     worldY: number;
     isGift?: boolean;
   }) => void;
+  /** 미션/보너스 상자 보상 지급 (골드+XP 가산, 중앙 배너, 레벨업, 효과음 통합) */
+  grantMissionReward: (title: string, gold: number, xp: number) => void;
 
   // 엔진 브릿지
   setHoverInfo: (info: HoverInfo | null) => void;
   setCameraSnapshot: (snapshot: CameraSnapshot) => void;
+  setViewportWorldBounds: (bounds: ViewportWorldBounds) => void;
+  requestCameraFocusWorld: (worldX: number, worldY: number) => void;
   setAssetSummary: (summary: AssetLoadSummary) => void;
   requestCameraReset: () => void;
   consumeFloatingTexts: () => FloatingTextEvent[];
@@ -217,6 +239,10 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
   selectedObjectId: null,
   offlineSummary: null,
   isSettingsOpen: false,
+  isExpansionModalOpen: false,
+  viewportWorldBounds: null,
+  cameraFocusTarget: null,
+  lastChangedTile: null,
   floatingTextQueue: [],
   buildingFxQueue: [],
 
@@ -241,7 +267,16 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
         if (!Number.isNaN(savedMs) && nowMs > savedMs) {
           const rawElapsedSec = Math.floor((nowMs - savedMs) / 1000);
           const cappedElapsedSec = Math.min(MAX_OFFLINE_SECONDS, rawElapsedSec);
-          const settlement = advanceMapEconomy(existing.map, cappedElapsedSec);
+          const encBonus = useEncyclopediaStore.getState().getBonusSummary().totalBonusRatio;
+          const globalMult = getGlobalIncomeMultiplier(
+            existing.resources.level,
+            encBonus,
+          ).multiplier;
+          const settlement = advanceMapEconomy(
+            existing.map,
+            cappedElapsedSec,
+            globalMult,
+          );
 
           if (settlement.changed) {
             finalTown = {
@@ -266,6 +301,10 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       }
 
       const saved = await storage.saveTown(finalTown);
+      // 기존 배치 건물 도감 자동 등록
+      useEncyclopediaStore
+        .getState()
+        .discoverBuildings(saved.map.objects.map((o) => o.definitionId));
       set((state) => ({
         town: saved,
         isLoading: false,
@@ -293,7 +332,12 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       return;
     }
 
-    const result = advanceMapEconomy(current.map, elapsedSeconds);
+    const encBonus = useEncyclopediaStore.getState().getBonusSummary().totalBonusRatio;
+    const globalMult = getGlobalIncomeMultiplier(
+      current.resources.level,
+      encBonus,
+    ).multiplier;
+    const result = advanceMapEconomy(current.map, elapsedSeconds, globalMult);
     if (!result.changed) {
       return;
     }
@@ -328,9 +372,11 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
         offlineSummary: null,
         collectFeedback: null,
         isSettingsOpen: false,
+        isExpansionModalOpen: false,
         interactionMode: { type: 'inspect' },
         hoverInfo: null,
-        statusMessage: '16×16 초기 마을(500G)로 복원했습니다.',
+        lastChangedTile: null,
+        statusMessage: '100×100 초기 월드(중앙 16×16 · 500G)로 복원했습니다.',
         mapStructureVersion: state.mapStructureVersion + 1,
         cameraResetToken: state.cameraResetToken + 1,
       }));
@@ -410,10 +456,10 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     });
   },
 
-  enterBuildRoadMode: () => {
+  enterBuildRoadMode: (roadTileId: RoadTileId = 'road') => {
     playClickSound();
     set({
-      interactionMode: { type: 'build_road' },
+      interactionMode: { type: 'build_road', roadTileId },
       selectedObjectId: null,
     });
   },
@@ -454,6 +500,11 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     set({ isSettingsOpen });
   },
 
+  setExpansionModalOpen: (isExpansionModalOpen) => {
+    playClickSound();
+    set({ isExpansionModalOpen });
+  },
+
   placeBuildingAt: (definitionId, x, y) => {
     const current = get().town;
     if (!current) return false;
@@ -468,6 +519,9 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       def.size,
       current.resources.gold,
       def.buildCost,
+      undefined,
+      current.resources.level,
+      def.unlockLevel,
     );
 
     if (!validation.valid) {
@@ -555,17 +609,30 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
 
     set((state) => ({
       town: nextTown,
+      lastChangedTile: null,
       mapStructureVersion: state.mapStructureVersion + 1,
       floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
       buildingFxQueue: [...state.buildingFxQueue, fxEvent],
       statusMessage: `${def.name}을(를) 건설했습니다! (+${def.buildXp} XP)`,
     }));
 
+    // 도감 등록 & 미션 진행도 기록
+    useEncyclopediaStore.getState().discoverBuildings([def.id]);
+    const missionStore = useMissionStore.getState();
+    missionStore.recordMetric('build_any', 1);
+    if (def.category === 'residential') {
+      missionStore.recordMetric('build_house', 1);
+    } else if (def.category === 'commercial') {
+      missionStore.recordMetric('build_shop', 1);
+    } else {
+      missionStore.recordMetric('build_nature', 1);
+    }
+
     void persistTownImmediately(nextTown, set);
     return true;
   },
 
-  placeRoadAt: (x, y) => {
+  placeRoadAt: (x, y, roadTileId = 'road') => {
     const current = get().town;
     if (!current) return false;
 
@@ -574,6 +641,8 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       x,
       y,
       current.resources.gold,
+      roadTileId,
+      current.resources.level,
     );
 
     if (!validation.valid) {
@@ -581,13 +650,15 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       return false;
     }
 
-    const roadDef = getTileDefinition('road');
-    const roadCost = roadDef.buildCost ?? 20;
-    const roadXp = roadDef.buildXp ?? 5;
+    const isBridge = Boolean(validation.isBridge);
+    const targetTileId = isBridge ? 'bridge' : roadTileId;
+    const tileDef = getTileDefinition(targetTileId);
+    const cost = tileDef.buildCost ?? (isBridge ? 40 : 20);
+    const xpGain = tileDef.buildXp ?? (isBridge ? 10 : 5);
     const nowIso = new Date().toISOString();
 
     const nextTiles = current.map.tiles.map((row, ry) =>
-      ry === y ? row.map((cell, rx) => (rx === x ? 'road' : cell)) : row,
+      ry === y ? row.map((cell, rx) => (rx === x ? targetTileId : cell)) : row,
     );
 
     const nextMap: TownMapData = {
@@ -597,7 +668,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     const xpResult = applyXpGain(
       current.resources.level,
       current.resources.xp,
-      roadXp,
+      xpGain,
     );
 
     const nextTown: TownSaveData = {
@@ -605,7 +676,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       savedAt: nowIso,
       resources: {
         ...current.resources,
-        gold: current.resources.gold - roadCost,
+        gold: current.resources.gold - cost,
         level: xpResult.level,
         xp: xpResult.xp,
       },
@@ -618,14 +689,14 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
         id: nextEventId('ft'),
         worldX: center.x,
         worldY: center.y - 18,
-        text: `-${roadCost}G`,
+        text: `-${cost}G`,
         tone: 'cost',
       },
       {
         id: nextEventId('ft'),
         worldX: center.x,
         worldY: center.y - 42,
-        text: `+${roadXp} XP`,
+        text: `+${xpGain} XP`,
         tone: 'xp',
         delaySec: 0.12,
       },
@@ -654,11 +725,93 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
 
     set((state) => ({
       town: nextTown,
+      lastChangedTile: { x, y },
       mapStructureVersion: state.mapStructureVersion + 1,
       floatingTextQueue: [...state.floatingTextQueue, ...floatEvents],
       buildingFxQueue: [...state.buildingFxQueue, fxEvent],
-      statusMessage: `포장 도로를 설치했습니다 (-${roadCost}G · +${roadXp} XP)`,
+      statusMessage: isBridge
+        ? `물 위에 나무·돌 아치 다리를 건설했습니다! (-${cost}G · +${xpGain} XP)`
+        : `${tileDef.name}을(를) 설치했습니다 (-${cost}G · +${xpGain} XP)`,
     }));
+
+    useMissionStore
+      .getState()
+      .recordMetric(isBridge ? 'build_bridge' : 'build_road', 1);
+
+    void persistTownImmediately(nextTown, set);
+    return true;
+  },
+
+  expandLand: () => {
+    const current = get().town;
+    if (!current) return false;
+
+    const nextStage = getNextExpansionStage(current.map.expansionStage);
+    if (!nextStage) {
+      set({ statusMessage: '이미 100×100 전체 월드가 모두 해금되었습니다!' });
+      return false;
+    }
+
+    if (current.resources.level < nextStage.requiredLevel) {
+      set({
+        statusMessage: `마을 Lv.${nextStage.requiredLevel} 이상부터 확장할 수 있습니다.`,
+      });
+      return false;
+    }
+
+    if (current.resources.gold < nextStage.cost) {
+      set({
+        statusMessage: `확장 골드가 부족합니다 (필요: ${nextStage.cost.toLocaleString()}G)`,
+      });
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    const xpResult = applyXpGain(
+      current.resources.level,
+      current.resources.xp,
+      nextStage.xpReward,
+    );
+
+    const nextTown: TownSaveData = {
+      ...current,
+      savedAt: nowIso,
+      resources: {
+        ...current.resources,
+        gold: current.resources.gold - nextStage.cost,
+        level: xpResult.level,
+        xp: xpResult.xp,
+      },
+      map: {
+        ...current.map,
+        expansionStage: nextStage.stage,
+      },
+    };
+
+    if (xpResult.levelsGained > 0) {
+      playLevelUpSound();
+    } else {
+      playUpgradeSound();
+    }
+
+    set((state) => ({
+      town: nextTown,
+      lastChangedTile: null,
+      mapStructureVersion: state.mapStructureVersion + 1,
+      statusMessage: `땅 확장 완료! 해금 구역이 ${nextStage.size}×${nextStage.size}(으)로 넓어졌습니다! (+${nextStage.xpReward} XP)`,
+    }));
+
+    showCollectFeedback(
+      {
+        title: `🗺️ ${nextStage.size}×${nextStage.size} 땅 확장 완료!`,
+        gold: 0,
+        xp: nextStage.xpReward,
+        leveledUpTo: xpResult.levelsGained > 0 ? xpResult.level : null,
+      },
+      set,
+    );
+
+    useMissionStore.getState().recordMetric('expand_land', 1);
 
     void persistTownImmediately(nextTown, set);
     return true;
@@ -901,6 +1054,8 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       statusMessage: `${def.name}이(가) Lv.${nextLevel}(으)로 업그레이드되었습니다! (+${stats.upgradeXp} XP)`,
     }));
 
+    useMissionStore.getState().recordMetric('upgrade_building', 1);
+
     void persistTownImmediately(nextTown, set);
     return true;
   },
@@ -1001,6 +1156,10 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       },
       set,
     );
+
+    const mStore = useMissionStore.getState();
+    mStore.recordMetric('collect_gold', collected);
+    mStore.recordMetric('collect_count', 1);
 
     void persistTownImmediately(nextTown, set);
     return collected;
@@ -1109,6 +1268,10 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       set,
     );
 
+    const mStore = useMissionStore.getState();
+    mStore.recordMetric('collect_gold', totalCollected);
+    mStore.recordMetric('collect_count', collectedBuildings);
+
     void persistTownImmediately(nextTown, set);
     return totalCollected;
   },
@@ -1193,8 +1356,61 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     void persistTownImmediately(nextTown, set);
   },
 
+  grantMissionReward: (title, gold, xp) => {
+    const current = get().town;
+    if (!current) return;
+
+    const safeGold = Math.max(0, Math.floor(gold));
+    const safeXp = Math.max(0, Math.floor(xp));
+    const xpResult = applyXpGain(
+      current.resources.level,
+      current.resources.xp,
+      safeXp,
+    );
+    const nowIso = new Date().toISOString();
+
+    const nextTown: TownSaveData = {
+      ...current,
+      savedAt: nowIso,
+      resources: {
+        ...current.resources,
+        gold: current.resources.gold + safeGold,
+        level: xpResult.level,
+        xp: xpResult.xp,
+      },
+    };
+
+    if (xpResult.levelsGained > 0) {
+      playLevelUpSound();
+    } else {
+      playUpgradeSound();
+    }
+
+    set({
+      town: nextTown,
+      statusMessage: `${title}: +${safeGold.toLocaleString()}G / +${safeXp.toLocaleString()} XP`,
+    });
+
+    showCollectFeedback(
+      {
+        title,
+        gold: safeGold,
+        xp: safeXp,
+        leveledUpTo: xpResult.levelsGained > 0 ? xpResult.level : null,
+      },
+      set,
+    );
+
+    void persistTownImmediately(nextTown, set);
+  },
+
   setHoverInfo: (hoverInfo) => set({ hoverInfo }),
   setCameraSnapshot: (camera) => set({ camera }),
+  setViewportWorldBounds: (viewportWorldBounds) => set({ viewportWorldBounds }),
+  requestCameraFocusWorld: (worldX, worldY) =>
+    set({
+      cameraFocusTarget: { id: Date.now() + Math.random(), worldX, worldY },
+    }),
   setAssetSummary: (assetSummary) => set({ assetSummary }),
   requestCameraReset: () => {
     playClickSound();

@@ -1,4 +1,5 @@
 import { Texture } from 'pixi.js';
+import { getBuildingDefinition } from '../data/registry';
 import { CITIZEN_SPRITE_COUNT } from '../game/citizenNames';
 import type { BuildingDefinition, TileDefinition } from '../types/world';
 import {
@@ -9,12 +10,11 @@ import {
 } from './IsometricMath';
 
 /**
- * 에셋 매니저 (AssetManager)
+ * 에셋 매니저 (AssetManager — Phase 4-B 지연 로딩 & 스마트 폴백)
  *
- * 1) public/assets/ 경로에서 투명 PNG 또는 WebP 스프라이트를 우선 로드합니다.
- * 2) 실제 이미지 파일이 존재하지 않거나 로드에 실패한 경우에만
- *    2배 해상도(HiDPI) 임시 플레이스홀더 텍스처를 1회 생성하여 캐싱합니다.
- * 3) Phase 3-B 확장: public/assets/citizens/citizen_01.png ~ citizen_06.png 로드 + SD 치비 폴백 지원.
+ * 1) 지형 타일(9종), SD 시민(6종), 핵심 초기 건물(5종)만 부팅 시 프리로드합니다.
+ * 2) 250종 확장 카탈로그의 신규 건물은 최초 배치/미리보기 시 즉시 스마트 파스텔 폴백 텍스처를 생성·캐싱하고,
+ *    백그라운드에서 public/assets/buildings/<id>.png 실제 파일 존재 여부를 1회 확인해 있으면 자동 핫스왑합니다.
  */
 
 export interface LoadedAssetEntry {
@@ -24,6 +24,14 @@ export interface LoadedAssetEntry {
 }
 
 const PLACEHOLDER_SCALE = 2;
+
+const CORE_PRELOAD_BUILDING_IDS = new Set<string>([
+  'house_cottage',
+  'house_townhouse',
+  'shop_bakery',
+  'shop_cafe',
+  'nature_oak',
+]);
 
 const CITIZEN_FALLBACK_PALETTES: ReadonlyArray<{
   hair: string;
@@ -52,8 +60,19 @@ export class AssetManager {
   private readonly tileEntries = new Map<string, LoadedAssetEntry>();
   private readonly buildingEntries = new Map<string, LoadedAssetEntry>();
   private readonly citizenEntries = new Map<number, LoadedAssetEntry>();
+  private readonly pendingBuildingFetches = new Set<string>();
+  private onLazyAssetLoaded:
+    | ((buildingId: string, texture: Texture) => void)
+    | null = null;
+  private isDestroyed = false;
 
-  /** 지형 타일, 건물·자연물, SD 시민 에셋을 일괄 프리로드합니다. */
+  setOnLazyAssetLoaded(
+    listener: ((buildingId: string, texture: Texture) => void) | null,
+  ): void {
+    this.onLazyAssetLoaded = listener;
+  }
+
+  /** 지형 타일, 핵심 초기 건물, SD 시민 에셋을 프리로드합니다. */
   async preloadAll(
     tiles: readonly TileDefinition[],
     buildings: readonly BuildingDefinition[],
@@ -75,7 +94,10 @@ export class AssetManager {
       }
     });
 
-    const buildingTasks = buildings.map(async (def) => {
+    const coreBuildings = buildings.filter((def) =>
+      CORE_PRELOAD_BUILDING_IDS.has(def.id),
+    );
+    const buildingTasks = coreBuildings.map(async (def) => {
       const texture = await this.tryLoadSpriteTexture(def.assetPath);
       if (texture) {
         this.buildingEntries.set(def.id, {
@@ -120,9 +142,9 @@ export class AssetManager {
     const loadedSprites = coreEntries.length - placeholders;
 
     return {
-      total: coreEntries.length,
+      total: tiles.length + buildings.length,
       loadedSprites,
-      placeholders,
+      placeholders: Math.max(0, tiles.length + buildings.length - loadedSprites),
     };
   }
 
@@ -134,12 +156,52 @@ export class AssetManager {
     return entry;
   }
 
+  /**
+   * 250종 확장 건물 지연 로딩 지원:
+   * - 캐시에 없으면 즉시 파스텔 스마트 폴백 텍스처를 생성·반환합니다.
+   * - 동시에 public/assets/buildings/<id>.png 실제 파일이 있으면 비동기 핫스왑합니다.
+   */
   getBuildingEntry(buildingId: string): LoadedAssetEntry {
-    const entry = this.buildingEntries.get(buildingId);
-    if (!entry) {
-      throw new Error(`건물/자연물 에셋이 로드되지 않았습니다: ${buildingId}`);
+    const existing = this.buildingEntries.get(buildingId);
+    if (existing) {
+      return existing;
     }
-    return entry;
+
+    const def = getBuildingDefinition(buildingId);
+    if (!def) {
+      throw new Error(`알 수 없는 건물 정의입니다: ${buildingId}`);
+    }
+
+    const fallbackEntry: LoadedAssetEntry = {
+      texture: this.createBuildingPlaceholderTexture(def),
+      assetPath: def.assetPath,
+      isPlaceholder: true,
+    };
+    this.buildingEntries.set(buildingId, fallbackEntry);
+
+    if (!this.pendingBuildingFetches.has(buildingId)) {
+      this.pendingBuildingFetches.add(buildingId);
+      void this.tryLoadSpriteTexture(def.assetPath).then((realTexture) => {
+        this.pendingBuildingFetches.delete(buildingId);
+        if (!realTexture) return;
+        if (this.isDestroyed) {
+          realTexture.destroy(true);
+          return;
+        }
+        const prev = this.buildingEntries.get(buildingId);
+        this.buildingEntries.set(buildingId, {
+          texture: realTexture,
+          assetPath: def.assetPath,
+          isPlaceholder: false,
+        });
+        this.onLazyAssetLoaded?.(buildingId, realTexture);
+        if (prev && prev.isPlaceholder && prev.texture !== realTexture) {
+          prev.texture.destroy(true);
+        }
+      });
+    }
+
+    return fallbackEntry;
   }
 
   getCitizenEntry(variant: number): LoadedAssetEntry {
@@ -341,9 +403,12 @@ export class AssetManager {
       ctx.moveTo(hw - 16, hh + 12);
       ctx.quadraticCurveTo(hw + 10, hh + 4, hw + 34, hh + 12);
       ctx.stroke();
-    } else if (def.id === 'road') {
-      ctx.strokeStyle = 'rgba(255, 250, 238, 0.45)';
-      ctx.lineWidth = 2;
+    } else if (def.id.startsWith('road')) {
+      ctx.strokeStyle =
+        def.id === 'road_royal'
+          ? 'rgba(224, 180, 82, 0.85)'
+          : 'rgba(255, 250, 238, 0.55)';
+      ctx.lineWidth = 2.4;
       ctx.setLineDash([8, 8]);
       ctx.beginPath();
       ctx.moveTo(hw - 42, hh);
@@ -402,32 +467,44 @@ export class AssetManager {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    const padX = tileW === 1 && tileH === 1 ? 10 : 26;
+    const padX = tileW === 1 && tileH === 1 ? 10 : 24;
     const boxLeft = padX;
     const boxRight = logicalWidth - padX;
     const boxWidth = boxRight - boxLeft;
-    const boxBottom = bottomY - footHeight * 0.32;
-    const boxTop = Math.max(8, boxBottom - bodyHeight * 0.88);
+    const boxBottom = bottomY - footHeight * 0.3;
+    const boxTop = Math.max(10, boxBottom - bodyHeight * 0.88);
     const boxHeight = boxBottom - boxTop;
-    const radius = 12;
+    const radius = 14;
+
+    // 따뜻한 지붕 실루엣 포인트 (주택/상점 건축물 감성 강화)
+    if (def.category !== 'nature') {
+      ctx.beginPath();
+      ctx.moveTo(boxLeft - 4, boxTop + 18);
+      ctx.lineTo(centerX, Math.max(2, boxTop - 10));
+      ctx.lineTo(boxRight + 4, boxTop + 18);
+      ctx.closePath();
+      ctx.fillStyle = def.placeholder.accentColor;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(92, 64, 48, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
 
     this.drawRoundedRect(ctx, boxLeft, boxTop, boxWidth, boxHeight, radius);
-    ctx.fillStyle = this.hexToRgba(def.placeholder.baseColor, 0.88);
+    ctx.fillStyle = this.hexToRgba(def.placeholder.baseColor, 0.94);
     ctx.fill();
 
     ctx.save();
     this.drawRoundedRect(ctx, boxLeft, boxTop, boxWidth, boxHeight, radius);
     ctx.clip();
     ctx.fillStyle = def.placeholder.accentColor;
-    ctx.fillRect(boxLeft, boxTop, boxWidth, 24);
+    ctx.fillRect(boxLeft, boxTop, boxWidth, 23);
     ctx.restore();
 
     this.drawRoundedRect(ctx, boxLeft, boxTop, boxWidth, boxHeight, radius);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = 'rgba(255, 252, 245, 0.95)';
+    ctx.lineWidth = 2.2;
     ctx.stroke();
-    ctx.setLineDash([]);
 
     ctx.beginPath();
     ctx.moveTo(centerX, boxBottom);
@@ -444,27 +521,31 @@ export class AssetManager {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 11px "Pretendard", "Malgun Gothic", sans-serif';
+    ctx.font = '700 10.5px "Pretendard", "Malgun Gothic", sans-serif';
+    const tierTag = def.tier ? `T${def.tier}` : def.placeholder.badge;
     ctx.fillText(
-      `${def.placeholder.badge} · ${tileW}×${tileH}`,
+      `${tierTag} · ${def.placeholder.badge} ${tileW}×${tileH}`,
       centerX,
-      boxTop + 12,
+      boxTop + 11.5,
     );
 
-    ctx.fillStyle = '#1f2933';
+    // 중앙 아이콘 이모지
+    const iconStr = def.icon ?? '🏠';
     ctx.font =
       tileW >= 2
-        ? '700 15px "Pretendard", "Malgun Gothic", sans-serif'
-        : '700 12px "Pretendard", "Malgun Gothic", sans-serif';
-    ctx.fillText(def.name, centerX, boxTop + 24 + (boxHeight - 24) * 0.42);
+        ? '26px "Apple Color Emoji", "Segoe UI Emoji", sans-serif'
+        : '20px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+    ctx.fillText(iconStr, centerX, boxTop + 23 + (boxHeight - 23) * 0.34);
 
-    ctx.fillStyle = 'rgba(31, 41, 51, 0.72)';
-    ctx.font = '600 10px "Pretendard", "Malgun Gothic", sans-serif';
-    ctx.fillText(
-      tileW >= 2 ? '임시 에셋 (PNG 대기)' : 'PNG 대기',
-      centerX,
-      boxBottom - 13,
-    );
+    // 건물 이름 (긴 이름은 자동 줄임)
+    const displayName =
+      def.name.length > 9 && tileW === 1 ? `${def.name.slice(0, 8)}…` : def.name;
+    ctx.fillStyle = '#33251a';
+    ctx.font =
+      tileW >= 2
+        ? '700 13.5px "Pretendard", "Malgun Gothic", sans-serif'
+        : '700 11px "Pretendard", "Malgun Gothic", sans-serif';
+    ctx.fillText(displayName, centerX, boxBottom - 16);
 
     const texture = Texture.from(canvas);
     texture.source.scaleMode = 'linear';
@@ -503,6 +584,8 @@ export class AssetManager {
   }
 
   destroy(): void {
+    this.isDestroyed = true;
+    this.onLazyAssetLoaded = null;
     for (const entry of this.tileEntries.values()) {
       entry.texture.destroy(true);
     }
@@ -515,5 +598,6 @@ export class AssetManager {
     this.tileEntries.clear();
     this.buildingEntries.clear();
     this.citizenEntries.clear();
+    this.pendingBuildingFetches.clear();
   }
 }

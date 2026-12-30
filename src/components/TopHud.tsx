@@ -1,11 +1,17 @@
 import {
+  getGlobalIncomeMultiplier,
   getTotalCollectableSummary,
   getTownWorkforceSummary,
+  getTranscendenceLevel,
   getXpRequiredForLevel,
 } from '../game/economy';
+import { useMissionSnapshot } from '../game/missionSnapshot';
+import { getNextExpansionStage } from '../game/worldGen';
 import { playClickSound } from '../game/sound';
 import { useAtmosphereStore } from '../store/useAtmosphereStore';
 import { useCitizenStore } from '../store/useCitizenStore';
+import { useEncyclopediaStore } from '../store/useEncyclopediaStore';
+import { useMissionStore } from '../store/useMissionStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TimeOfDayMode } from '../types/world';
 import styles from './TopHud.module.css';
@@ -44,6 +50,7 @@ export function TopHud() {
   const collectAllGold = useTownStore((s) => s.collectAllGold);
   const requestCameraReset = useTownStore((s) => s.requestCameraReset);
   const setSettingsOpen = useTownStore((s) => s.setSettingsOpen);
+  const setExpansionModalOpen = useTownStore((s) => s.setExpansionModalOpen);
 
   const timeMode = useAtmosphereStore((s) => s.timeMode);
   const isMuted = useAtmosphereStore((s) => s.isMuted);
@@ -51,8 +58,37 @@ export function TopHud() {
   const toggleMute = useAtmosphereStore((s) => s.toggleMute);
   const setRosterOpen = useCitizenStore((s) => s.setRosterOpen);
 
+  const setMissionCenterOpen = useMissionStore((s) => s.setMissionCenterOpen);
+  const getTotalClaimableCount = useMissionStore((s) => s.getTotalClaimableCount);
+  // 미션 알림 배지 실시간 반영용 구독
+  useMissionStore((s) => s.repeatableProgress);
+  useMissionStore((s) => s.repeatableTiers);
+  useMissionStore((s) => s.dailyProgress);
+  useMissionStore((s) => s.dailyClaimed);
+  useMissionStore((s) => s.dailyChestsClaimed);
+  useMissionStore((s) => s.weeklyProgress);
+  useMissionStore((s) => s.weeklyClaimed);
+  useMissionStore((s) => s.weeklyChestsClaimed);
+  useMissionStore((s) => s.rpgClaimed);
+
+  const setEncyclopediaOpen = useEncyclopediaStore((s) => s.setEncyclopediaOpen);
+  const getBonusSummary = useEncyclopediaStore((s) => s.getBonusSummary);
+  useEncyclopediaStore((s) => s.discoveredBuildings);
+  useEncyclopediaStore((s) => s.discoveredJobIds);
+
+  const missionSnapshot = useMissionSnapshot();
+  const claimableMissionCount = getTotalClaimableCount(missionSnapshot);
+  const encyclopediaSummary = getBonusSummary();
+
   const gold = town?.resources.gold ?? 0;
   const level = town?.resources.level ?? 1;
+  const transcendenceLevel = getTranscendenceLevel(level);
+  const transcendenceBonusPct = Number(
+    (
+      (getGlobalIncomeMultiplier(level, 0).multiplier - 1) *
+      100
+    ).toFixed(1),
+  );
   const xp = town?.resources.xp ?? 0;
   const xpRequired = getXpRequiredForLevel(level);
   const xpPercent = Math.min(100, Math.round((xp / xpRequired) * 100));
@@ -69,6 +105,15 @@ export function TopHud() {
   const collectable = town
     ? getTotalCollectableSummary(town.map)
     : { totalGold: 0, readyCount: 0 };
+
+  const nextExpansion = town
+    ? getNextExpansionStage(town.map.expansionStage)
+    : null;
+  const canExpandNow = Boolean(
+    nextExpansion &&
+      level >= nextExpansion.requiredLevel &&
+      gold >= nextExpansion.cost,
+  );
 
   const saveLabel =
     autoSaveStatus === 'saving'
@@ -94,6 +139,14 @@ export function TopHud() {
                   {town?.townName ?? '리치타운 불러오는 중...'}
                 </h1>
                 <span className={styles.levelBadge}>Lv.{level}</span>
+                {transcendenceLevel > 0 && (
+                  <span
+                    className={styles.transcendBadge}
+                    title={`초월 레벨 보너스: 마을 전체 수익 +${transcendenceBonusPct}%`}
+                  >
+                    ★ 초월 +{transcendenceLevel} (+{transcendenceBonusPct}%)
+                  </span>
+                )}
               </div>
               <div className={styles.xpRow}>
                 <div className={styles.xpTrack} aria-label="마을 경험치">
@@ -164,6 +217,50 @@ export function TopHud() {
               {collectable.totalGold > 0
                 ? ` (+${collectable.totalGold.toLocaleString()}G)`
                 : ''}
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnMission}`}
+              onClick={() => setMissionCenterOpen(true)}
+              disabled={isLoading}
+              title="반복 · 일일 · 주간 · RPG 성장 미션 센터 열기"
+            >
+              📋 미션
+              {claimableMissionCount > 0 && (
+                <span className={styles.notifyBadge}>
+                  {claimableMissionCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => setEncyclopediaOpen(true)}
+              disabled={isLoading}
+              title={`마을 도감 (현재 영구 수익 보너스 +${encyclopediaSummary.totalBonusPercent}%)`}
+            >
+              📖 도감
+              {encyclopediaSummary.totalBonusPercent > 0
+                ? ` (+${encyclopediaSummary.totalBonusPercent}%)`
+                : ''}
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.btn} ${
+                canExpandNow ? styles.btnExpandReady : ''
+              }`}
+              onClick={() => setExpansionModalOpen(true)}
+              disabled={isLoading || !town}
+              title={
+                nextExpansion
+                  ? `다음 확장: ${nextExpansion.size}×${nextExpansion.size} (Lv.${nextExpansion.requiredLevel} · ${nextExpansion.cost.toLocaleString()}G)`
+                  : '100×100 전체 월드 해금 완료'
+              }
+            >
+              🗺️ 땅 확장
             </button>
 
             <button

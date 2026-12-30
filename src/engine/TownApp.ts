@@ -8,8 +8,11 @@ import {
   getBuildingLevelStats,
   isCoinBubbleReady,
 } from '../game/economy';
+import { getUnlockedBounds } from '../game/worldGen';
 import { useAtmosphereStore } from '../store/useAtmosphereStore';
 import { useCitizenStore } from '../store/useCitizenStore';
+import { useEncyclopediaStore } from '../store/useEncyclopediaStore';
+import { useMissionStore } from '../store/useMissionStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TownMapData, WorldPoint } from '../types/world';
 import { AssetManager } from './AssetManager';
@@ -41,6 +44,7 @@ export class TownApp {
   private isDestroyed = false;
   private lastStructureVersion = -1;
   private lastCameraResetToken = 0;
+  private lastCameraFocusId = 0;
 
   constructor(hostElement: HTMLElement) {
     this.hostElement = hostElement;
@@ -106,6 +110,9 @@ export class TownApp {
       },
     );
     this.renderer = renderer;
+    assetManager.setOnLazyAssetLoaded((buildingId, texture) => {
+      this.renderer?.hotSwapBuildingTexture(buildingId, texture);
+    });
 
     useCitizenStore
       .getState()
@@ -135,10 +142,10 @@ export class TownApp {
 
     const initialState = useTownStore.getState();
     const initialMap = initialState.town?.map ?? null;
-    const mapWidth = initialMap?.width ?? 16;
-    const mapHeight = initialMap?.height ?? 16;
+    const mapWidth = initialMap?.width ?? 100;
+    const mapHeight = initialMap?.height ?? 100;
 
-    // 3) 카메라 컨트롤러 생성
+    // 3) 카메라 컨트롤러 생성 (뷰포트 컬링 + 미니맵 뷰포트 실시간 동기화)
     const camera = new CameraController({
       canvas: app.canvas,
       worldContainer: renderer.rootContainer,
@@ -146,6 +153,10 @@ export class TownApp {
       mapHeight,
       onCameraChange: (snapshot) => {
         useTownStore.getState().setCameraSnapshot(snapshot);
+      },
+      onViewportChange: (bounds) => {
+        renderer.applyViewportCulling(bounds);
+        useTownStore.getState().setViewportWorldBounds(bounds);
       },
       onPointerHoverWorld: (worldPoint) => {
         const hoverInfo = renderer.updateHoverAtWorldPoint(worldPoint);
@@ -165,17 +176,18 @@ export class TownApp {
       this.renderer?.tick(ticker.deltaMS / 1000);
     });
 
-    // 5) 초기 맵 렌더링
+    // 5) 초기 맵 렌더링 및 중앙 해금 구역 포커스
     if (initialMap) {
       this.lastStructureVersion = initialState.mapStructureVersion;
       renderer.setInteractionState(
         initialState.interactionMode,
         initialState.selectedObjectId,
         initialState.town?.resources.gold ?? 0,
+        initialState.town?.resources.level ?? 1,
       );
-      this.applyMap(initialMap, true);
+      this.applyMap(initialMap, true, null);
     } else {
-      camera.centerOnMap();
+      camera.centerOnUnlockedArea();
     }
 
     // 6) 리사이즈 및 ESC 취소 리스너
@@ -195,17 +207,19 @@ export class TownApp {
       if (!this.renderer) return;
 
       const gold = state.town?.resources.gold ?? 0;
+      const level = state.town?.resources.level ?? 1;
       this.renderer.setInteractionState(
         state.interactionMode,
         state.selectedObjectId,
         gold,
+        level,
       );
 
       if (state.town) {
         if (state.mapStructureVersion !== this.lastStructureVersion) {
           const isFirstRender = this.lastStructureVersion === -1;
           this.lastStructureVersion = state.mapStructureVersion;
-          this.applyMap(state.town.map, isFirstRender);
+          this.applyMap(state.town.map, isFirstRender, state.lastChangedTile);
         } else {
           this.renderer.syncEconomyUi(state.town.map, gold);
         }
@@ -213,7 +227,25 @@ export class TownApp {
 
       if (state.cameraResetToken !== this.lastCameraResetToken) {
         this.lastCameraResetToken = state.cameraResetToken;
-        this.camera?.centerOnMap();
+        const unlocked = state.town
+          ? getUnlockedBounds(
+              state.town.map.width,
+              state.town.map.height,
+              state.town.map.expansionStage,
+            )
+          : undefined;
+        this.camera?.centerOnUnlockedArea(unlocked);
+      }
+
+      if (
+        state.cameraFocusTarget &&
+        state.cameraFocusTarget.id !== this.lastCameraFocusId
+      ) {
+        this.lastCameraFocusId = state.cameraFocusTarget.id;
+        this.camera?.panToWorld(
+          state.cameraFocusTarget.worldX,
+          state.cameraFocusTarget.worldY,
+        );
       }
 
       if (state.floatingTextQueue.length > 0) {
@@ -275,7 +307,7 @@ export class TownApp {
 
     if (state.interactionMode.type === 'build_road') {
       if (inBounds) {
-        state.placeRoadAt(tile.x, tile.y);
+        state.placeRoadAt(tile.x, tile.y, state.interactionMode.roadTileId);
         this.camera?.refreshHoverAtLastPointer();
       }
       return;
@@ -336,6 +368,18 @@ export class TownApp {
       this.camera?.refreshHoverAtLastPointer();
       return;
     }
+    if (useMissionStore.getState().isMissionCenterOpen) {
+      useMissionStore.getState().setMissionCenterOpen(false);
+      return;
+    }
+    if (useEncyclopediaStore.getState().isEncyclopediaOpen) {
+      useEncyclopediaStore.getState().setEncyclopediaOpen(false);
+      return;
+    }
+    if (state.isExpansionModalOpen) {
+      state.setExpansionModalOpen(false);
+      return;
+    }
     if (state.isSettingsOpen) {
       state.setSettingsOpen(false);
       return;
@@ -354,11 +398,22 @@ export class TownApp {
     }
   }
 
-  private applyMap(map: TownMapData, shouldCenter: boolean): void {
-    this.renderer?.renderMap(map);
+  private applyMap(
+    map: TownMapData,
+    shouldCenter: boolean,
+    changedTile: { x: number; y: number } | null,
+  ): void {
+    this.renderer?.renderMap(map, changedTile);
     this.camera?.setMapSize(map.width, map.height);
     if (shouldCenter) {
-      this.camera?.centerOnMap();
+      const unlocked = getUnlockedBounds(
+        map.width,
+        map.height,
+        map.expansionStage,
+      );
+      this.camera?.centerOnUnlockedArea(unlocked);
+    } else if (this.camera) {
+      this.renderer?.applyViewportCulling(this.camera.getViewportWorldBounds());
     }
   }
 

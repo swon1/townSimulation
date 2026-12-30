@@ -1,10 +1,12 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { getBuildingDefinition } from '../data/registry';
+import { getUnlockedBounds } from '../game/worldGen';
 import type {
   BuildingFxEvent,
   SeasonType,
   TimeOfDayMode,
   TownMapData,
+  ViewportWorldBounds,
   WeatherType,
 } from '../types/world';
 import {
@@ -118,6 +120,7 @@ export class AtmosphereLayer {
   private readonly fogBands: FogBandItem[] = [];
 
   private currentMap: TownMapData | null = null;
+  private lastViewport: ViewportWorldBounds | null = null;
   private timeMode: TimeOfDayMode = 'day';
   private season: SeasonType = 'winter';
   private weather: WeatherType = 'snow';
@@ -217,6 +220,35 @@ export class AtmosphereLayer {
     this.currentMap = map;
     this.rebuildWorldDecorations();
     this.rebuildCloudShadows();
+    if (this.lastViewport) {
+      this.applyViewportCulling(this.lastViewport);
+    }
+  }
+
+  /** 뷰포트 밖 밤 글로우와 크리스마스 전구를 컬링합니다. */
+  applyViewportCulling(bounds: ViewportWorldBounds): void {
+    this.lastViewport = bounds;
+    const pad = 220;
+    const minX = bounds.minX - pad;
+    const maxX = bounds.maxX + pad;
+    const minY = bounds.minY - pad;
+    const maxY = bounds.maxY + pad;
+
+    for (const entry of this.glows) {
+      entry.sprite.visible =
+        entry.sprite.x >= minX &&
+        entry.sprite.x <= maxX &&
+        entry.sprite.y >= minY &&
+        entry.sprite.y <= maxY;
+    }
+
+    for (const item of this.christmasDots) {
+      item.dot.visible =
+        item.dot.x >= minX &&
+        item.dot.x <= maxX &&
+        item.dot.y >= minY &&
+        item.dot.y <= maxY;
+    }
   }
 
   /** 건설 먼지 · 업그레이드 반짝임 · 철거 먼지 파티클 버스트를 생성합니다. */
@@ -491,10 +523,16 @@ export class AtmosphereLayer {
       }
     }
 
-    // 도로 주요 교차점 은은한 가로등 글로우 추가
-    for (let y = 1; y < this.currentMap.height - 1; y += 3) {
-      for (let x = 1; x < this.currentMap.width - 1; x += 3) {
-        if (this.currentMap.tiles[y][x] !== 'road') continue;
+    // 해금 구역 내 도로·다리 주요 교차점에 은은한 가로등 글로우 추가
+    const unlocked = getUnlockedBounds(
+      this.currentMap.width,
+      this.currentMap.height,
+      this.currentMap.expansionStage,
+    );
+    for (let y = unlocked.minY; y <= unlocked.maxY; y += 3) {
+      for (let x = unlocked.minX; x <= unlocked.maxX; x += 3) {
+        const t = this.currentMap.tiles[y][x];
+        if (t !== 'road' && t !== 'bridge') continue;
         const pt = tileToWorldCenter(x, y);
         const lamp = new Sprite(this.glowTexture);
         lamp.anchor.set(0.5, 0.5);

@@ -9,6 +9,7 @@ import type {
   FloatingTextEvent,
   PlacedObject,
   TownMapData,
+  ViewportWorldBounds,
   WorldPoint,
 } from '../types/world';
 import { getFootprintMetrics } from './IsometricMath';
@@ -48,6 +49,7 @@ export class WorldUiLayer {
   private readonly floatingLayer: Container;
   private readonly bubbles = new Map<string, BubbleRecord>();
   private readonly activeFloats: ActiveFloatingText[] = [];
+  private lastViewport: ViewportWorldBounds | null = null;
   private animTime = 0;
 
   constructor() {
@@ -103,6 +105,28 @@ export class WorldUiLayer {
         record.container.destroy({ children: true });
         this.bubbles.delete(id);
       }
+    }
+
+    if (this.lastViewport) {
+      this.applyViewportCulling(this.lastViewport);
+    }
+  }
+
+  /** 뷰포트 밖 코인 말풍선을 숨겨 드로우콜을 절약합니다. */
+  applyViewportCulling(bounds: ViewportWorldBounds): void {
+    this.lastViewport = bounds;
+    const pad = 120;
+    const minX = bounds.minX - pad;
+    const maxX = bounds.maxX + pad;
+    const minY = bounds.minY - pad;
+    const maxY = bounds.maxY + pad;
+
+    for (const record of this.bubbles.values()) {
+      record.container.visible =
+        record.baseX >= minX &&
+        record.baseX <= maxX &&
+        record.baseY >= minY &&
+        record.baseY <= maxY;
     }
   }
 

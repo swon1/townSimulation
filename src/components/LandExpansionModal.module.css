@@ -1,0 +1,112 @@
+/* 10단계 땅 확장 모달 스타일 */
+
+.modalWide {
+  max-width: 520px !important;
+}
+
+.progressHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.progressTrack {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #64ba8c 0%, #3f9369 100%);
+  transition: width 0.3s var(--ease-spring);
+}
+
+.nextCard {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: #fff9e8;
+  border: 1.5px solid rgba(229, 169, 59, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nextTitleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nextTitle {
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--text-primary);
+}
+
+.xpBadge {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-sky-soft);
+  color: #165e78;
+  font-family: var(--font-display);
+  font-size: 12px;
+}
+
+.reqRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.reqMet {
+  color: var(--accent-mint-hover);
+}
+
+.reqUnmet {
+  color: var(--accent-danger);
+}
+
+.stageList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.stageItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-ivory);
+  border: 1px solid var(--border-warm);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.stageUnlocked {
+  background: #f2fbf6;
+  border-color: rgba(76, 163, 121, 0.35);
+  color: var(--accent-mint-hover);
+  font-weight: 700;
+}
+
+.stageNext {
+  background: #fff8e2;
+  border-color: rgba(229, 169, 59, 0.55);
+  color: #7c4f12;
+  font-weight: 700;
+}
