@@ -9,10 +9,13 @@ import {
   isCoinBubbleReady,
 } from '../game/economy';
 import { getUnlockedBounds } from '../game/worldGen';
+import { MAX_DAILY_HELPS_PER_NEIGHBOR } from '../services/social';
 import { useAtmosphereStore } from '../store/useAtmosphereStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { useCitizenStore } from '../store/useCitizenStore';
 import { useEncyclopediaStore } from '../store/useEncyclopediaStore';
 import { useMissionStore } from '../store/useMissionStore';
+import { useSocialStore } from '../store/useSocialStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TownMapData, WorldPoint } from '../types/world';
 import { AssetManager } from './AssetManager';
@@ -40,11 +43,14 @@ export class TownApp {
   private unsubscribeTownStore: (() => void) | null = null;
   private unsubscribeAtmosphereStore: (() => void) | null = null;
   private unsubscribeCitizenStore: (() => void) | null = null;
+  private unsubscribeSocialStore: (() => void) | null = null;
 
   private isDestroyed = false;
   private lastStructureVersion = -1;
   private lastCameraResetToken = 0;
   private lastCameraFocusId = 0;
+  private lastVisitRevision = -1;
+  private lastVisitingTargetId: string | null = null;
 
   constructor(hostElement: HTMLElement) {
     this.hostElement = hostElement;
@@ -206,32 +212,38 @@ export class TownApp {
     this.unsubscribeTownStore = useTownStore.subscribe((state) => {
       if (!this.renderer) return;
 
+      const isVisiting = Boolean(useSocialStore.getState().visitingSession);
       const gold = state.town?.resources.gold ?? 0;
       const level = state.town?.resources.level ?? 1;
-      this.renderer.setInteractionState(
-        state.interactionMode,
-        state.selectedObjectId,
-        gold,
-        level,
-      );
 
-      if (state.town) {
-        if (state.mapStructureVersion !== this.lastStructureVersion) {
-          const isFirstRender = this.lastStructureVersion === -1;
-          this.lastStructureVersion = state.mapStructureVersion;
-          this.applyMap(state.town.map, isFirstRender, state.lastChangedTile);
-        } else {
-          this.renderer.syncEconomyUi(state.town.map, gold);
+      if (!isVisiting) {
+        this.renderer.setInteractionState(
+          state.interactionMode,
+          state.selectedObjectId,
+          gold,
+          level,
+        );
+
+        if (state.town) {
+          if (state.mapStructureVersion !== this.lastStructureVersion) {
+            const isFirstRender = this.lastStructureVersion === -1;
+            this.lastStructureVersion = state.mapStructureVersion;
+            this.applyMap(state.town.map, isFirstRender, state.lastChangedTile);
+          } else {
+            this.renderer.syncEconomyUi(state.town.map, gold);
+          }
         }
       }
 
       if (state.cameraResetToken !== this.lastCameraResetToken) {
         this.lastCameraResetToken = state.cameraResetToken;
-        const unlocked = state.town
+        const activeMap =
+          useSocialStore.getState().visitingSession?.town.map ?? state.town?.map;
+        const unlocked = activeMap
           ? getUnlockedBounds(
-              state.town.map.width,
-              state.town.map.height,
-              state.town.map.expansionStage,
+              activeMap.width,
+              activeMap.height,
+              activeMap.expansionStage,
             )
           : undefined;
         this.camera?.centerOnUnlockedArea(unlocked);
@@ -263,6 +275,39 @@ export class TownApp {
       }
     });
 
+    // 7-B) Phase 5-B 소셜 방문 모드 구독 (이웃 도시 읽기 전용 렌더링 & 복귀)
+    this.lastVisitRevision = useSocialStore.getState().visitRevision;
+    this.unsubscribeSocialStore = useSocialStore.subscribe((social) => {
+      if (!this.renderer) return;
+      if (social.visitRevision === this.lastVisitRevision) return;
+      this.lastVisitRevision = social.visitRevision;
+
+      const session = social.visitingSession;
+      if (session) {
+        const remaining = Math.max(
+          0,
+          MAX_DAILY_HELPS_PER_NEIGHBOR - session.helpCountToday,
+        );
+        const switchedTarget =
+          this.lastVisitingTargetId !== session.targetProfile.id;
+        this.lastVisitingTargetId = session.targetProfile.id;
+
+        this.renderer.setInteractionState({ type: 'inspect' }, null, 0, 1);
+        this.renderer.setVisitMode(true, session.helpedBuildingIds, remaining);
+        if (switchedTarget) {
+          this.applyMap(session.town.map, true, null);
+        }
+      } else if (this.lastVisitingTargetId !== null) {
+        this.lastVisitingTargetId = null;
+        this.renderer.setVisitMode(false);
+        const myTown = useTownStore.getState().town;
+        if (myTown) {
+          this.lastStructureVersion = useTownStore.getState().mapStructureVersion;
+          this.applyMap(myTown.map, true, null);
+        }
+      }
+    });
+
     // 8) 환경(시간대·계절·날씨·크리스마스) 스토어 구독
     this.unsubscribeAtmosphereStore = useAtmosphereStore.subscribe((atmo) => {
       this.renderer?.setAtmosphereConfig({
@@ -285,9 +330,38 @@ export class TownApp {
 
   private handleWorldClick(worldPoint: WorldPoint): void {
     const renderer = this.renderer;
+    if (!renderer) return;
+
+    // Phase 5-B: 읽기 전용 방문 모드에서는 오직 '일손 돕기' 클릭만 허용 (편집 완전 차단)
+    const socialState = useSocialStore.getState();
+    if (socialState.visitingSession) {
+      const bubbleObjectId = renderer.hitTestCoinBubble(worldPoint);
+      if (bubbleObjectId) {
+        void socialState.helpVisitingBuilding(
+          bubbleObjectId,
+          worldPoint.x,
+          worldPoint.y,
+        );
+        return;
+      }
+
+      const pickedNeighborObj = renderer.pickObjectAtWorldPoint(worldPoint);
+      if (pickedNeighborObj) {
+        const def = getBuildingDefinition(pickedNeighborObj.definitionId);
+        if (def && def.category !== 'nature') {
+          void socialState.helpVisitingBuilding(
+            pickedNeighborObj.instanceId,
+            worldPoint.x,
+            worldPoint.y,
+          );
+        }
+      }
+      return;
+    }
+
     const state = useTownStore.getState();
     const town = state.town;
-    if (!renderer || !town) return;
+    if (!town) return;
 
     const tile = worldToTile(worldPoint.x, worldPoint.y);
     const inBounds = isWithinMapBounds(
@@ -368,6 +442,27 @@ export class TownApp {
       this.camera?.refreshHoverAtLastPointer();
       return;
     }
+    const social = useSocialStore.getState();
+    if (social.isGuestbookModalOpen) {
+      social.closeGuestbook();
+      return;
+    }
+    if (social.isRankingModalOpen) {
+      social.setRankingModalOpen(false);
+      return;
+    }
+    if (social.isNeighborsModalOpen) {
+      social.setNeighborsModalOpen(false);
+      return;
+    }
+    if (social.isHelpBonusModalOpen) {
+      social.setHelpBonusModalOpen(false);
+      return;
+    }
+    if (useAuthStore.getState().isAuthModalOpen) {
+      useAuthStore.getState().closeAuthModal();
+      return;
+    }
     if (useMissionStore.getState().isMissionCenterOpen) {
       useMissionStore.getState().setMissionCenterOpen(false);
       return;
@@ -431,6 +526,9 @@ export class TownApp {
     this.unsubscribeCitizenStore?.();
     this.unsubscribeCitizenStore = null;
     useCitizenStore.getState().setWorldPositionResolver(null);
+
+    this.unsubscribeSocialStore?.();
+    this.unsubscribeSocialStore = null;
 
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

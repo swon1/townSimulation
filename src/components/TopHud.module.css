@@ -158,6 +158,17 @@
   background: #f3fbf7;
 }
 
+.profilePill:hover {
+  border-color: var(--accent-mint);
+  background: #eef8fb;
+}
+
+.profileOnline {
+  background: #edf8fc;
+  border-color: rgba(65, 152, 194, 0.45);
+  color: #1c6282;
+}
+
 .rightGroup {
   pointer-events: auto;
   margin-left: auto;
@@ -313,12 +324,23 @@
   background: var(--accent-mint);
 }
 
+.dotCloud {
+  background: #3aa0d1;
+}
+
 .dotSaving {
   background: var(--accent-gold);
 }
 
 .dotError {
   background: var(--accent-danger);
+}
+
+.autoSaveRetryBtn {
+  cursor: pointer;
+  border-color: rgba(217, 93, 82, 0.55);
+  background: #fff4f2;
+  color: #a6342a;
 }
 
 /* 모든 화면 폭에서 항상 선명하게 보이는 상단 중앙 수금·XP 피드백 배너 */

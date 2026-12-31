@@ -7,6 +7,7 @@ import {
 } from '../engine/IsometricMath';
 import { playClickSound } from '../game/sound';
 import { getUnlockedBounds } from '../game/worldGen';
+import { useSocialStore } from '../store/useSocialStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TileId, TownMapData } from '../types/world';
 import styles from './Minimap.module.css';
@@ -39,13 +40,14 @@ export function Minimap() {
   const mapStructureVersion = useTownStore((s) => s.mapStructureVersion);
   const viewportWorldBounds = useTownStore((s) => s.viewportWorldBounds);
   const requestCameraFocusWorld = useTownStore((s) => s.requestCameraFocusWorld);
+  const visitingSession = useSocialStore((s) => s.visitingSession);
 
   const [isOpen, setIsOpen] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const terrainCacheRef = useRef<HTMLCanvasElement | null>(null);
   const isDraggingRef = useRef(false);
 
-  const map = town?.map ?? null;
+  const map = visitingSession?.town.map ?? town?.map ?? null;
 
   // 1) 맵 구조(지형·건물·확장 단계)가 변경될 때만 정적 미니맵 배경을 1회 베이크
   useEffect(() => {

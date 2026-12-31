@@ -1,0 +1,96 @@
+/* 로컬(게스트) → 클라우드 자동 이전 / 충돌 선택 모달 스타일 */
+
+.migrationModal {
+  width: min(540px, 94vw);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.errorBox {
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: #fff2f0;
+  border: 1.5px solid rgba(217, 93, 82, 0.45);
+  color: #a6342a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.compareGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.summaryCard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1.5px solid var(--border-warm);
+}
+
+.summaryHighlight {
+  border-color: var(--accent-mint);
+  background: #f2fbf6;
+}
+
+.summaryBadge {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent-mint-hover);
+}
+
+.summaryName {
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.summaryStats {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #84510f;
+}
+
+.summaryTime {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.primaryBtn {
+  border: 1.5px solid var(--accent-mint-hover);
+  background: linear-gradient(135deg, #64ba8c 0%, #3f9369 100%);
+  color: #fffdf8;
+  border-radius: var(--radius-pill);
+  padding: 11px 16px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  box-shadow: 0 4px 12px rgba(76, 163, 121, 0.25);
+}
+
+.secondaryBtn {
+  border: 1.5px solid var(--border-warm-strong);
+  background: var(--surface-ivory);
+  color: var(--text-primary);
+  border-radius: var(--radius-pill);
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  background: var(--surface-soft-sand);
+}

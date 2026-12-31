@@ -17,22 +17,34 @@ import {
   type NeighborTownSummary,
   type TownSaveData,
 } from '../types/save';
+import type { CloudExtraData, CloudSyncStatus } from '../types/auth';
 import type { PlacedObject, TileId, TownMapData } from '../types/world';
+import {
+  fetchCloudTown,
+  fetchNeighborProfiles,
+  upsertCloudTown,
+} from './supabase';
+
+export interface SaveTownOptions {
+  /** 'immediate': 건설/업그레이드/철거/땅 확장 등 주요 액션 직후 즉시 클라우드 동기화 */
+  syncMode?: 'debounced' | 'immediate';
+}
 
 /**
  * 마을 데이터 영속성 추상화 인터페이스
  *
  * - Phase 4-A: saveVersion = 2 (100×100 확장 월드)
- * - 기존 Phase 1~3-B(saveVersion: 1, 16×16) 세이브를 자동 감지해
- *   중앙 해금 구역(42..57, 42..57)으로 무손실 마이그레이션합니다.
- * - 향후 Supabase/Firebase 어댑터로 교체하기 쉽게 순수 JSON 직렬화 포맷을 유지합니다.
+ * - Phase 5-A: 게스트(LocalTownStorage)와 로그인 유저(HybridCloudTownStorage)를
+ *   동일 인터페이스로 투명하게 전환합니다.
  */
 export interface TownStorageService {
   loadTown(townId?: string): Promise<TownSaveData | null>;
   loadOrCreateTown(townId?: string): Promise<TownSaveData>;
-  saveTown(data: TownSaveData): Promise<TownSaveData>;
+  saveTown(data: TownSaveData, options?: SaveTownOptions): Promise<TownSaveData>;
   resetTown(townId?: string): Promise<TownSaveData>;
   listNeighborTowns(): Promise<NeighborTownSummary[]>;
+  flushCloudSync?(): Promise<void>;
+  dispose?(): void;
 }
 
 const VALID_TILES = new Set<TileId>([
@@ -358,7 +370,10 @@ export class LocalTownStorage implements TownStorageService {
     return this.saveTown(created);
   }
 
-  async saveTown(data: TownSaveData): Promise<TownSaveData> {
+  async saveTown(
+    data: TownSaveData,
+    _options?: SaveTownOptions,
+  ): Promise<TownSaveData> {
     const workforce = getTownWorkforceSummary(data.map);
     const payload: TownSaveData = {
       ...data,
@@ -395,12 +410,201 @@ export class LocalTownStorage implements TownStorageService {
   }
 }
 
-let activeStorageService: TownStorageService = new LocalTownStorage();
+export const CLOUD_SYNC_DEBOUNCE_MS = 15_000;
+
+export interface HybridCloudStorageConfig {
+  userId: string;
+  localStorageAdapter: LocalTownStorage;
+  getExtraData: () => CloudExtraData;
+  onSyncStatusChange?: (
+    status: CloudSyncStatus,
+    syncedAt?: string,
+    errorMessage?: string,
+  ) => void;
+}
+
+/**
+ * Phase 5-A 하이브리드 클라우드 저장소 어댑터 (Supabase + localStorage 이중 안전망)
+ *
+ * - 모든 저장 요청은 localStorage에 0ms 즉시 기록해 오프라인 안전성과 반응성을 유지합니다.
+ * - 일반 저장(5초 백그라운드/수금 등)은 15초 디바운스로 묶어 Supabase에 업로드합니다.
+ * - 주요 액션(건설/업그레이드/철거/땅 확장/수동 동기화)은 즉시 Supabase towns·profiles에 반영합니다.
+ */
+export class HybridCloudTownStorage implements TownStorageService {
+  private readonly userId: string;
+  private readonly localAdapter: LocalTownStorage;
+  private readonly getExtraData: () => CloudExtraData;
+  private readonly onSyncStatusChange?: HybridCloudStorageConfig['onSyncStatusChange'];
+
+  private debounceTimerId: number | null = null;
+  private pendingTownData: TownSaveData | null = null;
+  private isUploading = false;
+  private isDisposed = false;
+
+  constructor(config: HybridCloudStorageConfig) {
+    this.userId = config.userId;
+    this.localAdapter = config.localStorageAdapter;
+    this.getExtraData = config.getExtraData;
+    this.onSyncStatusChange = config.onSyncStatusChange;
+  }
+
+  async loadTown(
+    townId: string = DEFAULT_LOCAL_TOWN_ID,
+  ): Promise<TownSaveData | null> {
+    try {
+      const cloud = await fetchCloudTown(this.userId);
+      if (cloud) {
+        await this.localAdapter.saveTown({
+          ...cloud.town,
+          townId: DEFAULT_LOCAL_TOWN_ID,
+          ownerId: this.userId,
+        });
+        return {
+          ...cloud.town,
+          townId: DEFAULT_LOCAL_TOWN_ID,
+          ownerId: this.userId,
+        };
+      }
+    } catch (err) {
+      console.warn('[클라우드 저장소] 원격 조회 실패, 로컬 캐시 폴백:', err);
+    }
+    return this.localAdapter.loadTown(townId);
+  }
+
+  async loadOrCreateTown(
+    townId: string = DEFAULT_LOCAL_TOWN_ID,
+  ): Promise<TownSaveData> {
+    const existing = await this.loadTown(townId);
+    if (existing) {
+      return existing;
+    }
+    const created = createDefaultTownSaveData(townId);
+    return this.saveTown(
+      { ...created, ownerId: this.userId },
+      { syncMode: 'immediate' },
+    );
+  }
+
+  async saveTown(
+    data: TownSaveData,
+    options?: SaveTownOptions,
+  ): Promise<TownSaveData> {
+    const localSaved = await this.localAdapter.saveTown({
+      ...data,
+      townId: DEFAULT_LOCAL_TOWN_ID,
+      ownerId: this.userId,
+    });
+
+    if (this.isDisposed) {
+      return localSaved;
+    }
+
+    this.pendingTownData = localSaved;
+
+    if (options?.syncMode === 'immediate') {
+      this.clearDebounceTimer();
+      void this.uploadPendingToCloud();
+    } else {
+      this.onSyncStatusChange?.('pending');
+      if (this.debounceTimerId === null) {
+        this.debounceTimerId = window.setTimeout(() => {
+          this.debounceTimerId = null;
+          void this.uploadPendingToCloud();
+        }, CLOUD_SYNC_DEBOUNCE_MS);
+      }
+    }
+
+    return localSaved;
+  }
+
+  async resetTown(
+    townId: string = DEFAULT_LOCAL_TOWN_ID,
+  ): Promise<TownSaveData> {
+    const fresh = createDefaultTownSaveData(townId);
+    return this.saveTown(
+      { ...fresh, ownerId: this.userId },
+      { syncMode: 'immediate' },
+    );
+  }
+
+  async listNeighborTowns(): Promise<NeighborTownSummary[]> {
+    return fetchNeighborProfiles(30);
+  }
+
+  async flushCloudSync(): Promise<void> {
+    this.clearDebounceTimer();
+    await this.uploadPendingToCloud();
+  }
+
+  dispose(): void {
+    this.isDisposed = true;
+    this.clearDebounceTimer();
+    this.pendingTownData = null;
+  }
+
+  private clearDebounceTimer(): void {
+    if (this.debounceTimerId !== null) {
+      window.clearTimeout(this.debounceTimerId);
+      this.debounceTimerId = null;
+    }
+  }
+
+  private async uploadPendingToCloud(): Promise<void> {
+    if (this.isDisposed || this.isUploading || !this.pendingTownData) {
+      return;
+    }
+
+    const payload = this.pendingTownData;
+    this.pendingTownData = null;
+    this.isUploading = true;
+    this.onSyncStatusChange?.('syncing');
+
+    try {
+      const { updatedAt } = await upsertCloudTown({
+        userId: this.userId,
+        town: payload,
+        extra: this.getExtraData(),
+      });
+      if (!this.isDisposed) {
+        this.onSyncStatusChange?.('synced', updatedAt);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : '클라우드 동기화 중 오류가 발생했습니다.';
+      console.warn('[클라우드 저장소] 동기화 오류:', message);
+      // 다음 동기화 시도에서 유실되지 않도록 보관
+      if (!this.pendingTownData) {
+        this.pendingTownData = payload;
+      }
+      if (!this.isDisposed) {
+        this.onSyncStatusChange?.('error', undefined, message);
+      }
+    } finally {
+      this.isUploading = false;
+      // 업로드 도중 새 변경 사항이 쌓였다면 추가 디바운스 예약
+      if (!this.isDisposed && this.pendingTownData && this.debounceTimerId === null) {
+        this.debounceTimerId = window.setTimeout(() => {
+          this.debounceTimerId = null;
+          void this.uploadPendingToCloud();
+        }, CLOUD_SYNC_DEBOUNCE_MS);
+      }
+    }
+  }
+}
+
+export const localTownStorage = new LocalTownStorage();
+
+let activeStorageService: TownStorageService = localTownStorage;
 
 export function getTownStorageService(): TownStorageService {
   return activeStorageService;
 }
 
 export function setTownStorageService(service: TownStorageService): void {
+  if (activeStorageService !== service) {
+    activeStorageService.dispose?.();
+  }
   activeStorageService = service;
 }

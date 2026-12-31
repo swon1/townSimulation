@@ -31,7 +31,9 @@ import {
   exportTownSaveToJson,
   getTownStorageService,
   importTownSaveFromJson,
+  type SaveTownOptions,
 } from '../services/storage';
+import type { CloudExtraData, CloudSyncStatus } from '../types/auth';
 import { DEFAULT_LOCAL_TOWN_ID, type TownSaveData } from '../types/save';
 import type {
   BuildingFxEvent,
@@ -79,6 +81,10 @@ interface TownStoreState {
   isLoading: boolean;
   autoSaveStatus: AutoSaveStatus;
   lastSavedAt: string | null;
+  /** Phase 5-A 클라우드 동기화 상태 (비로그인 시 'local_only') */
+  cloudSyncStatus: CloudSyncStatus;
+  lastCloudSyncedAt: string | null;
+  cloudSyncError: string | null;
   statusMessage: string | null;
   /** 상단 중앙에 표시되는 수금·경험치·레벨업 피드백 배너 */
   collectFeedback: CollectFeedbackBanner | null;
@@ -118,6 +124,19 @@ interface TownStoreState {
   resetCurrentTown: () => Promise<void>;
   exportTownJson: () => string;
   importTownJson: (rawJson: string) => Promise<void>;
+  /** Phase 5-A: 클라우드 동기화 상태 갱신, 원격 마을 적용, 마을 이름 변경, 즉시 동기화 */
+  setCloudSyncState: (
+    status: CloudSyncStatus,
+    syncedAt?: string,
+    errorMessage?: string | null,
+  ) => void;
+  applyExternalTown: (
+    externalTown: TownSaveData,
+    extraData?: CloudExtraData | null,
+    notice?: string,
+  ) => Promise<void>;
+  renameTown: (newName: string) => Promise<void>;
+  triggerManualCloudSync: () => Promise<void>;
 
   // 인터랙션 모드 & UI 제어
   enterBuildMode: (definitionId: string) => void;
@@ -161,15 +180,16 @@ interface TownStoreState {
   consumeBuildingFx: () => BuildingFxEvent[];
 }
 
-/** 내부 헬퍼: 현재 town 데이터를 즉시 저장소에 영속화합니다. */
+/** 내부 헬퍼: 현재 town 데이터를 저장소에 영속화합니다 (로컬 즉시 + 클라우드 디바운스/즉시). */
 async function persistTownImmediately(
   townData: TownSaveData,
   set: (partial: Partial<TownStoreState>) => void,
+  syncMode: SaveTownOptions['syncMode'] = 'debounced',
 ): Promise<void> {
   set({ autoSaveStatus: 'saving' });
   try {
     const storage = getTownStorageService();
-    const saved = await storage.saveTown(townData);
+    const saved = await storage.saveTown(townData, { syncMode });
     set({
       autoSaveStatus: 'saved',
       lastSavedAt: saved.savedAt,
@@ -227,6 +247,9 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
   isLoading: true,
   autoSaveStatus: 'idle',
   lastSavedAt: null,
+  cloudSyncStatus: 'local_only',
+  lastCloudSyncedAt: null,
+  cloudSyncError: null,
   statusMessage: null,
   collectFeedback: null,
   hoverInfo: null,
@@ -430,7 +453,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
     }
 
     const storage = getTownStorageService();
-    const saved = await storage.saveTown(finalTown);
+    const saved = await storage.saveTown(finalTown, { syncMode: 'immediate' });
     playClickSound();
     set((state) => ({
       town: saved,
@@ -446,6 +469,109 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       mapStructureVersion: state.mapStructureVersion + 1,
       cameraResetToken: state.cameraResetToken + 1,
     }));
+  },
+
+  setCloudSyncState: (status, syncedAt, errorMessage) => {
+    set((state) => ({
+      cloudSyncStatus: status,
+      lastCloudSyncedAt: syncedAt ?? state.lastCloudSyncedAt,
+      cloudSyncError:
+        status === 'error' ? (errorMessage ?? '동기화 오류') : null,
+    }));
+  },
+
+  applyExternalTown: async (externalTown, extraData, notice) => {
+    // 미션·도감 스냅샷 복원
+    if (extraData?.missions) {
+      useMissionStore.getState().hydrateSnapshot(extraData.missions);
+    }
+    if (extraData?.encyclopedia) {
+      useEncyclopediaStore.getState().hydrateSnapshot(extraData.encyclopedia);
+    }
+
+    const savedMs = Date.parse(externalTown.savedAt);
+    const nowMs = Date.now();
+    let finalTown = externalTown;
+    let offlineSummary: OfflineSettlementSummary | null = null;
+
+    if (!Number.isNaN(savedMs) && nowMs > savedMs) {
+      const rawElapsedSec = Math.floor((nowMs - savedMs) / 1000);
+      const cappedElapsedSec = Math.min(MAX_OFFLINE_SECONDS, rawElapsedSec);
+      const encBonus = useEncyclopediaStore.getState().getBonusSummary().totalBonusRatio;
+      const globalMult = getGlobalIncomeMultiplier(
+        externalTown.resources.level,
+        encBonus,
+      ).multiplier;
+      const settlement = advanceMapEconomy(
+        externalTown.map,
+        cappedElapsedSec,
+        globalMult,
+      );
+
+      if (settlement.changed) {
+        finalTown = {
+          ...externalTown,
+          savedAt: new Date(nowMs).toISOString(),
+          map: settlement.nextMap,
+        };
+      }
+
+      if (
+        rawElapsedSec >= MIN_OFFLINE_MODAL_SECONDS &&
+        Math.floor(settlement.totalAddedGold) >= 1
+      ) {
+        offlineSummary = {
+          elapsedSeconds: cappedElapsedSec,
+          cappedAtMaxHours: rawElapsedSec > MAX_OFFLINE_SECONDS,
+          totalAddedGold: Math.floor(settlement.totalAddedGold),
+          affectedBuildings: settlement.affectedBuildings,
+        };
+      }
+    }
+
+    const storage = getTownStorageService();
+    const saved = await storage.saveTown(finalTown, { syncMode: 'immediate' });
+    useEncyclopediaStore
+      .getState()
+      .discoverBuildings(saved.map.objects.map((o) => o.definitionId));
+
+    set((state) => ({
+      town: saved,
+      isLoading: false,
+      autoSaveStatus: 'saved',
+      lastSavedAt: saved.savedAt,
+      selectedObjectId: null,
+      offlineSummary,
+      interactionMode: { type: 'inspect' },
+      statusMessage: notice ?? '클라우드 마을 데이터를 불러왔습니다.',
+      mapStructureVersion: state.mapStructureVersion + 1,
+      cameraResetToken: state.cameraResetToken + 1,
+    }));
+  },
+
+  renameTown: async (newName) => {
+    const trimmed = newName.trim();
+    const current = get().town;
+    if (!current || trimmed.length === 0) return;
+
+    const nextTown: TownSaveData = {
+      ...current,
+      townName: trimmed.slice(0, 24),
+      savedAt: new Date().toISOString(),
+    };
+    set({
+      town: nextTown,
+      statusMessage: `마을 이름이 '${nextTown.townName}'(으)로 변경되었습니다.`,
+    });
+    await persistTownImmediately(nextTown, set, 'immediate');
+  },
+
+  triggerManualCloudSync: async () => {
+    const current = get().town;
+    if (!current) return;
+    const storage = getTownStorageService();
+    await storage.saveTown(current, { syncMode: 'immediate' });
+    await storage.flushCloudSync?.();
   },
 
   enterBuildMode: (definitionId) => {
@@ -628,7 +754,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       missionStore.recordMetric('build_nature', 1);
     }
 
-    void persistTownImmediately(nextTown, set);
+    void persistTownImmediately(nextTown, set, 'immediate');
     return true;
   },
 
@@ -813,7 +939,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
 
     useMissionStore.getState().recordMetric('expand_land', 1);
 
-    void persistTownImmediately(nextTown, set);
+    void persistTownImmediately(nextTown, set, 'immediate');
     return true;
   },
 
@@ -950,7 +1076,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
       statusMessage: `${def.name}을(를) 철거하고 ${refund.toLocaleString()}G를 환급받았습니다.`,
     }));
 
-    void persistTownImmediately(nextTown, set);
+    void persistTownImmediately(nextTown, set, 'immediate');
     return true;
   },
 
@@ -1056,7 +1182,7 @@ export const useTownStore = create<TownStoreState>((set, get) => ({
 
     useMissionStore.getState().recordMetric('upgrade_building', 1);
 
-    void persistTownImmediately(nextTown, set);
+    void persistTownImmediately(nextTown, set, 'immediate');
     return true;
   },
 

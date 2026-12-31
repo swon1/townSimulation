@@ -181,6 +181,8 @@ interface MissionStoreState extends PersistedMissionState {
     snap: MissionSnapshotContext,
     onGrant: (title: string, gold: number, xp: number) => void,
   ) => boolean;
+  exportSnapshot: () => Record<string, unknown>;
+  hydrateSnapshot: (raw: Record<string, unknown> | undefined) => void;
 }
 
 const initial = loadPersistedMissions();
@@ -499,6 +501,38 @@ export const useMissionStore = create<MissionStoreState>((set, get) => ({
     set(persisted);
     onGrant(`${chest.icon} ${chest.label} 오픈!`, chest.rewardGold, chest.rewardXp);
     return true;
+  },
+
+  exportSnapshot: () => {
+    return pickPersisted(get()) as unknown as Record<string, unknown>;
+  },
+
+  hydrateSnapshot: (raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const parsed = raw as Partial<PersistedMissionState>;
+    const todayKey = getKstDateKey();
+    const thisWeekKey = getKstWeekKey();
+    const sameDay = parsed.dailyKey === todayKey;
+    const sameWeek = parsed.weeklyKey === thisWeekKey;
+
+    const next: PersistedMissionState = {
+      dailyKey: todayKey,
+      weeklyKey: thisWeekKey,
+      repeatableTiers: parsed.repeatableTiers ?? {},
+      repeatableProgress: parsed.repeatableProgress ?? {},
+      dailyProgress: sameDay ? (parsed.dailyProgress ?? {}) : {},
+      dailyClaimed: sameDay ? (parsed.dailyClaimed ?? []) : [],
+      dailyChestsClaimed: sameDay ? (parsed.dailyChestsClaimed ?? []) : [],
+      weeklyProgress: sameWeek ? (parsed.weeklyProgress ?? {}) : {},
+      weeklyClaimed: sameWeek ? (parsed.weeklyClaimed ?? []) : [],
+      weeklyChestsClaimed: sameWeek ? (parsed.weeklyChestsClaimed ?? []) : [],
+      rpgClaimed: Array.isArray(parsed.rpgClaimed) ? parsed.rpgClaimed : [],
+      pinnedMissionIds: Array.isArray(parsed.pinnedMissionIds)
+        ? parsed.pinnedMissionIds.slice(0, MAX_PINNED_MISSIONS)
+        : ['rep_01', 'day_01'],
+    };
+    savePersistedMissions(next);
+    set(next);
   },
 }));
 

@@ -23,6 +23,7 @@ import { getFootprintMetrics } from './IsometricMath';
 
 interface BubbleRecord {
   instanceId: string;
+  kind: 'coin' | 'help';
   container: Container;
   amountText: Text;
   baseX: number;
@@ -85,7 +86,7 @@ export class WorldUiLayer {
       const pos = this.computeBubbleAnchor(obj, def.size, def.placeholder.heightPx);
       const existing = this.bubbles.get(obj.instanceId);
 
-      if (existing) {
+      if (existing && existing.kind === 'coin') {
         existing.baseX = pos.x;
         existing.baseY = pos.y;
         existing.container.x = pos.x;
@@ -94,9 +95,62 @@ export class WorldUiLayer {
           existing.amountText.text = `${amount.toLocaleString()}G`;
         }
       } else {
+        if (existing) {
+          existing.container.destroy({ children: true });
+          this.bubbles.delete(obj.instanceId);
+        }
         const record = this.createBubbleRecord(obj.instanceId, pos.x, pos.y, amount);
         this.bubbles.set(obj.instanceId, record);
         this.bubbleLayer.addChild(record.container);
+      }
+    }
+
+    for (const [id, record] of this.bubbles.entries()) {
+      if (!validIds.has(id)) {
+        record.container.destroy({ children: true });
+        this.bubbles.delete(id);
+      }
+    }
+
+    if (this.lastViewport) {
+      this.applyViewportCulling(this.lastViewport);
+    }
+  }
+
+  /**
+   * Phase 5-B 읽기 전용 방문 모드 전용:
+   * 이웃 마을의 주택/상점 위에 귀여운 파스텔 핑크 '💗 돕기' 말풍선을 표시합니다.
+   */
+  syncHelpBubbles(
+    map: TownMapData,
+    helpedBuildingIds: ReadonlySet<string>,
+    remainingHelps: number,
+  ): void {
+    const validIds = new Set<string>();
+
+    if (remainingHelps > 0) {
+      for (const obj of map.objects) {
+        if (helpedBuildingIds.has(obj.instanceId)) continue;
+        const def = getBuildingDefinition(obj.definitionId);
+        if (!def || def.category === 'nature') continue;
+
+        validIds.add(obj.instanceId);
+        const pos = this.computeBubbleAnchor(obj, def.size, def.placeholder.heightPx);
+        const existing = this.bubbles.get(obj.instanceId);
+
+        if (existing && existing.kind === 'help') {
+          existing.baseX = pos.x;
+          existing.baseY = pos.y;
+          existing.container.x = pos.x;
+        } else {
+          if (existing) {
+            existing.container.destroy({ children: true });
+            this.bubbles.delete(obj.instanceId);
+          }
+          const record = this.createHelpBubbleRecord(obj.instanceId, pos.x, pos.y);
+          this.bubbles.set(obj.instanceId, record);
+          this.bubbleLayer.addChild(record.container);
+        }
       }
     }
 
@@ -316,12 +370,71 @@ export class WorldUiLayer {
 
     return {
       instanceId,
+      kind: 'coin',
       container,
       amountText,
       baseX: x,
       baseY: y,
       phase: hash / 100,
       lastAmount: amount,
+    };
+  }
+
+  /** 방문 모드 일손 돕기 파스텔 핑크 하트 말풍선 생성 */
+  private createHelpBubbleRecord(
+    instanceId: string,
+    x: number,
+    y: number,
+  ): BubbleRecord {
+    const container = new Container();
+    container.x = x;
+    container.y = y;
+
+    const pillW = 68;
+    const pillH = 31;
+
+    const bg = new Graphics();
+    bg.roundRect(-pillW / 2, -pillH + 2.5, pillW, pillH, 15.5);
+    bg.fill({ color: 0x7c3b52, alpha: 0.16 });
+
+    bg.poly([-6, -3, 6, -3, 0, 5.5]);
+    bg.fill({ color: 0xfff5f8 });
+    bg.stroke({ color: 0xe68aa6, width: 2 });
+
+    bg.roundRect(-pillW / 2, -pillH, pillW, pillH, 15.5);
+    bg.fill({ color: 0xfff5f8 });
+    bg.stroke({ color: 0xe68aa6, width: 2 });
+
+    const amountText = new Text({
+      text: '💗 돕기',
+      style: new TextStyle({
+        fontFamily: '"Jua", "Gowun Dodum", "Pretendard", "Malgun Gothic", sans-serif',
+        fontSize: 12.5,
+        fontWeight: '700',
+        fill: 0xb83862,
+      }),
+      resolution: 2,
+    });
+    amountText.anchor.set(0.5, 0.5);
+    amountText.x = 0;
+    amountText.y = -pillH / 2 + 0.5;
+
+    container.addChild(bg, amountText);
+
+    let hash = 0;
+    for (let i = 0; i < instanceId.length; i += 1) {
+      hash = (hash * 31 + instanceId.charCodeAt(i)) % 628;
+    }
+
+    return {
+      instanceId,
+      kind: 'help',
+      container,
+      amountText,
+      baseX: x,
+      baseY: y,
+      phase: hash / 100,
+      lastAmount: 0,
     };
   }
 

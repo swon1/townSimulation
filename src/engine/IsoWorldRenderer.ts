@@ -80,6 +80,11 @@ export class IsoWorldRenderer {
   private currentMap: TownMapData | null = null;
   private currentGold = 0;
   private currentTownLevel = 1;
+  private visitMode: {
+    active: boolean;
+    helpedIds: Set<string>;
+    remainingHelps: number;
+  } = { active: false, helpedIds: new Set(), remainingHelps: 0 };
   private lastViewport: ViewportWorldBounds | null = null;
   private interactionMode: InteractionMode = { type: 'inspect' };
   private selectedObjectId: string | null = null;
@@ -169,15 +174,56 @@ export class IsoWorldRenderer {
     this.applyMoveSourceDimming();
     this.drawSelectedHighlight();
     this.atmosphereLayer.syncMap(map);
-    this.worldUiLayer.syncCoinBubbles(map);
+    if (this.visitMode.active) {
+      this.worldUiLayer.syncHelpBubbles(
+        map,
+        this.visitMode.helpedIds,
+        this.visitMode.remainingHelps,
+      );
+    } else {
+      this.worldUiLayer.syncCoinBubbles(map);
+    }
 
     if (this.lastViewport) {
       this.applyViewportCulling(this.lastViewport);
     }
   }
 
+  /** 읽기 전용 방문 모드 활성화/해제 및 일손 돕기 하트 말풍선 갱신 */
+  setVisitMode(
+    active: boolean,
+    helpedBuildingIds: string[] = [],
+    remainingHelps: number = 0,
+  ): void {
+    this.visitMode = {
+      active,
+      helpedIds: new Set(helpedBuildingIds),
+      remainingHelps: Math.max(0, remainingHelps),
+    };
+
+    if (active) {
+      this.removeGhostSprite();
+      this.selectedGraphics.clear();
+    }
+
+    if (this.currentMap) {
+      if (active) {
+        this.worldUiLayer.syncHelpBubbles(
+          this.currentMap,
+          this.visitMode.helpedIds,
+          this.visitMode.remainingHelps,
+        );
+      } else {
+        this.worldUiLayer.syncCoinBubbles(this.currentMap);
+      }
+    }
+  }
+
   /** 1초 수익 틱 등 구조 변경 없는 경제 데이터만 가볍게 반영합니다. */
   syncEconomyUi(map: TownMapData, gold: number): void {
+    if (this.visitMode.active) {
+      return;
+    }
     this.currentMap = map;
     this.currentGold = gold;
     this.worldUiLayer.syncCoinBubbles(map);

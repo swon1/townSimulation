@@ -70,6 +70,18 @@ interface EncyclopediaStoreState {
   discoverCitizenJobs: (jobIds: string[]) => number;
   setEncyclopediaOpen: (open: boolean) => void;
   getBonusSummary: () => EncyclopediaBonusSummary;
+  exportSnapshot: () => {
+    discoveredBuildings: string[];
+    discoveredJobIds: string[];
+  };
+  hydrateSnapshot: (
+    raw:
+      | {
+          discoveredBuildings?: string[];
+          discoveredJobIds?: string[];
+        }
+      | undefined,
+  ) => void;
 }
 
 const initial = loadEncyclopedia();
@@ -151,5 +163,29 @@ export const useEncyclopediaStore = create<EncyclopediaStoreState>((set, get) =>
       totalBonusRatio,
       totalBonusPercent: Number((totalBonusRatio * 100).toFixed(2)),
     };
+  },
+
+  exportSnapshot: () => ({
+    discoveredBuildings: [...get().discoveredBuildings],
+    discoveredJobIds: [...get().discoveredJobIds],
+  }),
+
+  hydrateSnapshot: (raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const nextBuildings = Array.isArray(raw.discoveredBuildings)
+      ? [...new Set(raw.discoveredBuildings.filter((x) => typeof x === 'string'))]
+      : get().discoveredBuildings;
+    const nextJobs = Array.isArray(raw.discoveredJobIds)
+      ? [...new Set(raw.discoveredJobIds.filter((x) => typeof x === 'string'))]
+      : get().discoveredJobIds;
+
+    saveEncyclopedia({
+      discoveredBuildings: nextBuildings,
+      discoveredJobIds: nextJobs,
+    });
+    set({
+      discoveredBuildings: nextBuildings,
+      discoveredJobIds: nextJobs,
+    });
   },
 }));

@@ -1,0 +1,81 @@
+/* 이웃 일손 돕기 보너스 수령 알림 모달 */
+
+.bonusModal {
+  width: min(440px, 94vw);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.helperList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.helperRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  border-radius: var(--radius-md);
+  background: #fff5f8;
+  border: 1px solid rgba(230, 138, 166, 0.4);
+  font-size: 12.5px;
+}
+
+.helperName {
+  font-weight: 800;
+  color: #9e3156;
+}
+
+.helperCount {
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.rewardBox {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #fff8df 0%, #f6ebc6 100%);
+  border: 1.5px solid rgba(229, 169, 59, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.rewardLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.rewardValues {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+.gold {
+  color: #9e6210;
+}
+
+.xp {
+  color: #16728e;
+}
+
+.claimBtn {
+  border: 1.5px solid #cf9024;
+  background: linear-gradient(135deg, #f8cf65 0%, #e5a93b 100%);
+  color: #4f2f08;
+  border-radius: var(--radius-pill);
+  padding: 10px 16px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  box-shadow: 0 4px 12px rgba(229, 169, 59, 0.3);
+}

@@ -9,9 +9,11 @@ import { useMissionSnapshot } from '../game/missionSnapshot';
 import { getNextExpansionStage } from '../game/worldGen';
 import { playClickSound } from '../game/sound';
 import { useAtmosphereStore } from '../store/useAtmosphereStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { useCitizenStore } from '../store/useCitizenStore';
 import { useEncyclopediaStore } from '../store/useEncyclopediaStore';
 import { useMissionStore } from '../store/useMissionStore';
+import { useSocialStore } from '../store/useSocialStore';
 import { useTownStore } from '../store/useTownStore';
 import type { TimeOfDayMode } from '../types/world';
 import styles from './TopHud.module.css';
@@ -46,11 +48,29 @@ export function TopHud() {
   const isLoading = useTownStore((s) => s.isLoading);
   const autoSaveStatus = useTownStore((s) => s.autoSaveStatus);
   const lastSavedAt = useTownStore((s) => s.lastSavedAt);
+  const cloudSyncStatus = useTownStore((s) => s.cloudSyncStatus);
+  const lastCloudSyncedAt = useTownStore((s) => s.lastCloudSyncedAt);
+  const triggerManualCloudSync = useTownStore((s) => s.triggerManualCloudSync);
   const collectFeedback = useTownStore((s) => s.collectFeedback);
   const collectAllGold = useTownStore((s) => s.collectAllGold);
   const requestCameraReset = useTownStore((s) => s.requestCameraReset);
   const setSettingsOpen = useTownStore((s) => s.setSettingsOpen);
   const setExpansionModalOpen = useTownStore((s) => s.setExpansionModalOpen);
+
+  const authUser = useAuthStore((s) => s.user);
+  const authProfile = useAuthStore((s) => s.profile);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+
+  const visitingSession = useSocialStore((s) => s.visitingSession);
+  const neighbors = useSocialStore((s) => s.neighbors);
+  const unclaimedHelps = useSocialStore((s) => s.unclaimedHelps);
+  const setNeighborsModalOpen = useSocialStore((s) => s.setNeighborsModalOpen);
+  const setRankingModalOpen = useSocialStore((s) => s.setRankingModalOpen);
+  const setHelpBonusModalOpen = useSocialStore((s) => s.setHelpBonusModalOpen);
+
+  const incomingRequestCount = neighbors.filter(
+    (n) => n.status === 'pending' && n.direction === 'incoming',
+  ).length;
 
   const timeMode = useAtmosphereStore((s) => s.timeMode);
   const isMuted = useAtmosphereStore((s) => s.isMuted);
@@ -115,14 +135,41 @@ export function TopHud() {
       gold >= nextExpansion.cost,
   );
 
-  const saveLabel =
-    autoSaveStatus === 'saving'
-      ? '자동 저장 중...'
+  const isLoggedIn = Boolean(authUser);
+  const saveLabel = isLoggedIn
+    ? cloudSyncStatus === 'syncing'
+      ? '☁️ 클라우드 동기화 중...'
+      : cloudSyncStatus === 'error'
+        ? '⚠ 동기화 오류 (클릭해 재시도)'
+        : cloudSyncStatus === 'pending'
+          ? '로컬 저장됨 · 클라우드 대기'
+          : lastCloudSyncedAt
+            ? `☁️ 클라우드 동기화 완료 · ${formatTimeShort(lastCloudSyncedAt)}`
+            : '☁️ 클라우드 연결됨'
+    : autoSaveStatus === 'saving'
+      ? '로컬 저장 중...'
       : autoSaveStatus === 'error'
         ? '저장 오류 발생'
         : lastSavedAt
-          ? `자동 저장됨 · ${formatTimeShort(lastSavedAt)}`
-          : '자동 저장 준비';
+          ? `로컬 저장됨 · ${formatTimeShort(lastSavedAt)}`
+          : '로컬 저장 준비';
+
+  const saveDotClass = isLoggedIn
+    ? cloudSyncStatus === 'syncing' || cloudSyncStatus === 'pending'
+      ? styles.dotSaving
+      : cloudSyncStatus === 'error'
+        ? styles.dotError
+        : styles.dotCloud
+    : autoSaveStatus === 'saving'
+      ? styles.dotSaving
+      : autoSaveStatus === 'error'
+        ? styles.dotError
+        : '';
+
+  // 방문 모드에서는 VisitModeBanner가 상단 헤더를 대체합니다.
+  if (visitingSession) {
+    return null;
+  }
 
   return (
     <>
@@ -185,6 +232,65 @@ export function TopHud() {
                 {workforce.totalRequiredWorkers}/{workforce.totalPopulation}
               </span>
             </button>
+
+            <button
+              type="button"
+              className={`${styles.statPill} ${styles.profilePill} ${
+                isLoggedIn ? styles.profileOnline : ''
+              }`}
+              onClick={() => openAuthModal()}
+              title={
+                authProfile
+                  ? `${authProfile.nickname} (${authProfile.friendCode}) — 내 프로필 및 클라우드 동기화 관리`
+                  : '클라우드 저장을 위한 로그인 또는 회원가입'
+              }
+            >
+              <span aria-hidden="true">{isLoggedIn ? '☁️' : '👤'}</span>
+              <span>
+                {authProfile
+                  ? `${authProfile.nickname}`
+                  : isLoggedIn
+                    ? '프로필 설정'
+                    : '로그인'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.statPill} ${styles.rosterBtn}`}
+              onClick={() => setNeighborsModalOpen(true)}
+              title="서로이웃 관리 · 추천 마을 · 실제 유저 도시 방문"
+            >
+              <span aria-hidden="true">🏡</span>
+              <span>이웃 마을</span>
+              {incomingRequestCount > 0 && (
+                <span className={styles.notifyBadge}>
+                  {incomingRequestCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.statPill} ${styles.rosterBtn}`}
+              onClick={() => setRankingModalOpen(true)}
+              title="전체 유저 레벨 · 인구 · 총 자산 TOP 50 랭킹"
+            >
+              <span aria-hidden="true">🏆</span>
+              <span>랭킹</span>
+            </button>
+
+            {unclaimedHelps.length > 0 && (
+              <button
+                type="button"
+                className={`${styles.statPill} ${styles.goldPill}`}
+                onClick={() => setHelpBonusModalOpen(true)}
+                title="이웃이 도와준 일손 돕기 보너스를 수령하세요!"
+              >
+                <span aria-hidden="true">💗</span>
+                <span>도움 +{unclaimedHelps.length}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -296,18 +402,21 @@ export function TopHud() {
           </div>
 
           <div className={styles.statusRow}>
-            <div className={styles.autoSavePill}>
-              <span
-                className={`${styles.dot} ${
-                  autoSaveStatus === 'saving'
-                    ? styles.dotSaving
-                    : autoSaveStatus === 'error'
-                      ? styles.dotError
-                      : ''
-                }`}
-              />
-              <span>{saveLabel}</span>
-            </div>
+            {isLoggedIn && cloudSyncStatus === 'error' ? (
+              <button
+                type="button"
+                className={`${styles.autoSavePill} ${styles.autoSaveRetryBtn}`}
+                onClick={() => void triggerManualCloudSync()}
+              >
+                <span className={`${styles.dot} ${saveDotClass}`} />
+                <span>{saveLabel}</span>
+              </button>
+            ) : (
+              <div className={styles.autoSavePill}>
+                <span className={`${styles.dot} ${saveDotClass}`} />
+                <span>{saveLabel}</span>
+              </div>
+            )}
           </div>
         </div>
       </header>

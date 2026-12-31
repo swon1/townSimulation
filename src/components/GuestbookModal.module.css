@@ -1,0 +1,172 @@
+/* 마을 방명록 모달 스타일 */
+
+.guestbookModal {
+  width: min(560px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.errorBox {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: #fff2f0;
+  border: 1.5px solid rgba(217, 93, 82, 0.45);
+  color: #a6342a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.noticeBox {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: #eef9f2;
+  border: 1.5px solid rgba(76, 163, 121, 0.45);
+  color: #256e4b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.writeForm {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inputRow {
+  display: flex;
+  gap: 8px;
+}
+
+.input {
+  flex: 1;
+  border: 1.5px solid var(--border-warm);
+  background: var(--surface-ivory);
+  color: var(--text-primary);
+  border-radius: var(--radius-pill);
+  padding: 9px 14px;
+  font-size: 13px;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent-mint);
+}
+
+.submitBtn {
+  border: 1.5px solid var(--accent-mint-hover);
+  background: linear-gradient(135deg, #64ba8c 0%, #3f9369 100%);
+  color: #fffdf8;
+  border-radius: var(--radius-pill);
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.submitBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.charCount {
+  align-self: flex-end;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.loginPrompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: #fff9ec;
+  border: 1.5px solid rgba(229, 169, 59, 0.45);
+  font-size: 12px;
+  font-weight: 700;
+  color: #7c4f12;
+}
+
+.feed {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+  min-height: 200px;
+}
+
+.emptyBox {
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1px dashed var(--border-warm-strong);
+}
+
+.entryCard {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-ivory);
+  border: 1.5px solid var(--border-warm);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.entryHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.author {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--accent-mint-hover);
+}
+
+.entryRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dateText {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.deleteBtn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.deleteBtn:hover {
+  background: #fde8e4;
+}
+
+.entryMsg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  word-break: break-word;
+}
